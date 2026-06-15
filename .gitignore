@@ -1,0 +1,52 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mplcache/
+
+# Generated experiment outputs
+output/
+outputs/
+results/
+results_smoke*/
+
+# Local exploratory notebooks/scripts not part of the replication pipeline
+visualize_mixed_sde_jax.py
+
+# Generated diagnostics outputs (keep diagnostics code tracked)
+diagnostics/results*/
+diagnostics/drift_*/
+diagnostics/*_smoketest*/
+diagnostics/*_validation*/
+diagnostics/*_v[0-9]*/
+diagnostics/*_rerun*/
+diagnostics/output*/
+
+# LaTeX / Overleaf-managed paper sources
+latex/
+
+# Editor
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Virtual environments
+venv/
+.env/
+.venv/
+
+# Logs
+*.log
+logs/
+
+# Generated figures
+figures/

@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+title: "The Reach-Sensitivity Trade-Off"
+message: "Template citation metadata only. Public manuscript links, DOI, and preferred citation will be added once the preprint is public."
+authors:
+  - family-names: Livi
+    given-names: Lorenzo
+    orcid: "https://orcid.org/0000-0001-6384-4743"
+type: software
+license: MIT
