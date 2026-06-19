@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from core.characteristic_equation import (
+from rstlib.characteristic_equation import (
     CONTROL_KEYS,
     dphi_dbeta,
     grad_beta,

@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Entry point for the reach--sensitivity experimental validation harness.
+"""Data-generation dispatcher for the reach--sensitivity validation.
 
-The command-line axes are deliberately independent:
+Called by ``rst.sh``. Selects an experiment, a modality, and a profile, builds
+the config from ``rstlib.profiles`` (with optional ``--set section.key=value``
+overrides from the launcher), runs the experiment, and writes its artifacts to
 
-  --experiment  scientific claim to test: trade_off | front | endpoints
-  --modality    implementation layer: theory | rnn
-  --profile     workload scale: smoke | pilot | full
+    results/<experiment>_<profile>/<modality>/
 
-Smoke profiles are intended to run locally. The only active validation modality
-is currently ``theory``; ``rnn`` is reserved for the future emergent-RNN backend.
+The three experiments map one-to-one to the manuscript's three results:
+  exp1 : the susceptibility decoupling (G = ||grad_omega beta|| collapses while
+         the Fisher susceptibility I(beta) diverges).
+  exp2 : the navigable Pareto front (moving along beta on the 2D reach--Fisher
+         projection P_{R,S}, slope -1/gamma).
+  exp3 : the endpoint reductions (det F at beta->0, Lambda at beta->1).
+The free-gate ``emergent`` complement is also available.
 """
 
 from __future__ import annotations
@@ -17,84 +22,73 @@ import argparse
 import importlib
 from pathlib import Path
 
-from core.config import load_profile
-from core.io_utils import ensure_dir, write_json
+from rstlib.io_utils import ensure_dir, write_json
+from rstlib.profiles import apply_override, load_profile
 
 
-# Validation grid. The theory is about TRAINED multi-gate RNNs under SGD-like
-# (AdamW) optimization with an EMERGENT spectral exponent beta.
-#   V1 trade_off : susceptibility decoupling (characteristic equation + IFT).
-#   V2 front     : analytic reach-Fisher front (the emergent-RNN measurement is
-#                  the open milestone; see v2_validation_design.md).
-#   V3 endpoints : Fisher / Lyapunov boundary reductions.
-# The forced-spectrum RNN (experiments/front_rnn.py) is QUARANTINED sanity tooling
-# ("can we recover a prescribed beta?") and is intentionally NOT in this grid.
-EXPERIMENTS = {
-    ("trade_off", "theory"): "experiments.trade_off",
-    ("front", "theory"): "experiments.front_theory",
-    ("endpoints", "theory"): "experiments.endpoints",
+# (experiment, modality) -> "module:run_callable" (None = not yet implemented).
+DISPATCH = {
+    ("exp1", "theory"): "rstlib.decoupling",      # decoupling via IFT / characteristic equation
+    ("exp1", "rnn"): None,                          # empirical G + I estimators (planned)
+    ("exp2", "theory"): "rstlib.front_theory",     # analytic reach--Fisher front
+    ("exp2", "rnn"): "rstlib.controlled",          # controlled-spectrum front placement
+    ("exp3", "theory"): "rstlib.endpoints_theory", # analytic endpoint reductions
+    ("exp3", "rnn"): None,                          # det F + Lyapunov estimators (planned)
+    ("emergent", "rnn"): "rstlib.emergent",        # free-gate ecological complement
 }
+
+EXPERIMENTS = sorted({exp for exp, _ in DISPATCH})
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--experiment",
-        required=True,
-        choices=sorted({experiment for experiment, _ in EXPERIMENTS}),
-        help="Scientific claim to test.",
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--experiment", required=True, choices=EXPERIMENTS)
+    p.add_argument("--modality", default="theory", choices=("theory", "rnn"))
+    p.add_argument("--profile", default="smoke", choices=("smoke", "full"))
+    p.add_argument("--output-root", default="results")
+    p.add_argument(
+        "--set", dest="overrides", action="append", default=[],
+        metavar="section.key=value",
+        help="Override a profile value (repeatable); e.g. --set controlled.num_beta=8",
     )
-    parser.add_argument(
-        "--modality",
-        default="theory",
-        choices=("theory", "rnn"),
-        help=(
-            "Implementation layer. 'theory' is the active characteristic-equation "
-            "reference; 'rnn' is reserved for the future emergent-RNN backend and "
-            "is currently unsupported."
-        ),
-    )
-    parser.add_argument(
-        "--profile",
-        default="smoke",
-        choices=("smoke", "pilot", "full"),
-        help="Workload scale. Does not change which experiment is run.",
-    )
-    parser.add_argument(
-        "--output-root",
-        default="results",
-        help="Directory where experiment outputs are written.",
-    )
-    return parser.parse_args()
+    return p.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    config = load_profile(args.profile)
     key = (args.experiment, args.modality)
-    if key not in EXPERIMENTS:
-        supported = ", ".join(f"{exp}/{mod}" for exp, mod in sorted(EXPERIMENTS))
-        raise SystemExit(
-            f"Unsupported experiment/modality {args.experiment}/{args.modality}. "
-            f"Supported pairs: {supported}"
-        )
-    # One folder per experiment-run holds everything: data, summaries, figures.
-    output_dir = Path(args.output_root) / f"{args.experiment}_{args.modality}_{args.profile}"
+    if key not in DISPATCH:
+        supported = ", ".join(f"{e}/{m}" for e, m in sorted(DISPATCH))
+        raise SystemExit(f"Unsupported {args.experiment}/{args.modality}. Supported: {supported}")
+
+    output_dir = Path(args.output_root) / f"{args.experiment}_{args.profile}" / args.modality
     ensure_dir(output_dir)
 
-    module = importlib.import_module(EXPERIMENTS[key])
+    module_path = DISPATCH[key]
+    if module_path is None:
+        # Wired but not yet implemented: leave a clear marker so the launcher
+        # continues and the gap is visible in the results tree.
+        msg = (
+            f"{args.experiment}/{args.modality} estimators are not yet implemented "
+            f"(see experimental_validation_plan.md). No data generated."
+        )
+        write_json(output_dir / "NOT_IMPLEMENTED.json", {"experiment": args.experiment,
+                   "modality": args.modality, "status": "planned", "note": msg})
+        print(f"[skip] {msg}")
+        return
+
+    config = load_profile(args.profile)
+    for spec in args.overrides:
+        apply_override(config, spec)
+
+    module = importlib.import_module(module_path)
     result = module.run(config=config, output_dir=output_dir)
 
-    write_json(
-        output_dir / "run_metadata.json",
-        {
-            "experiment": args.experiment,
-            "modality": args.modality,
-            "profile": args.profile,
-            "output_dir": str(output_dir),
-            "result": result,
-        },
-    )
+    write_json(output_dir / "run_metadata.json", {
+        "experiment": args.experiment, "modality": args.modality,
+        "profile": args.profile, "module": module_path,
+        "output_dir": str(output_dir), "result": result,
+    })
     print(f"[ok] {args.experiment}/{args.modality}/{args.profile} -> {output_dir}")
 
 

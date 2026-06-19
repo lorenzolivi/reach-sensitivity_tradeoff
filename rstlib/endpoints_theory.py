@@ -1,13 +1,13 @@
-"""V3: endpoint-reduction diagnostics."""
+"""Endpoint-reduction diagnostics."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from core.characteristic_equation import omega_from_mapping, solve_beta
-from core.io_utils import write_csv, write_json
-from core.math_utils import logspace
-from core.reduced_reference import metrics_for_beta
+from rstlib.characteristic_equation import omega_from_mapping, solve_beta
+from rstlib.io_utils import write_csv, write_json
+from rstlib.math_utils import logspace
+from rstlib.reduced_reference import metrics_for_beta
 
 
 def _lambda_surrogate(beta: float) -> float:

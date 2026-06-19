@@ -12,7 +12,7 @@ trained multi-gate RNN under SGD-like (AdamW) optimization:
 Removed (not part of the theory; pruned): reservoir memory capacity and the
 autocorrelation reach proxy. The manuscript's reach is the learnability horizon
 R_N, measured on a TRAINED network (see core/learnability.py and
-v2_validation_design.md), not a reservoir/dynamical proxy.
+experimental_validation_plan.md), not a reservoir/dynamical proxy.
 """
 
 from __future__ import annotations

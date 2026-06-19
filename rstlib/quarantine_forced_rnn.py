@@ -1,4 +1,4 @@
-"""V2 RNN modality: beta-realization plus dynamical-memory diagnostic.
+"""RNN beta-realization plus dynamical-memory diagnostic.
 
 Each point trains a multi-gate RNN with a prescribed finite spectrum, then
 measures:
@@ -11,7 +11,7 @@ Important scope: the manuscript's reach coordinate is the learnability horizon
 R_N = log H_N, not autocorrelation. This module validates beta realization and
 the mechanistic fact that smaller beta produces longer dynamical memory. It does
 not validate the manuscript's reach-Fisher Pareto front; that requires the
-separate V2 learnability-horizon experiment described in v2_validation_design.md.
+separate learnability-horizon experiment described in experimental_validation_plan.md.
 """
 
 from __future__ import annotations
@@ -19,17 +19,17 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from core.characteristic_equation import omega_from_mapping, solve_beta
-from core.forced_spectrum import (
+from rstlib.characteristic_equation import omega_from_mapping, solve_beta
+from rstlib.forced_spectrum import (
     beta_estimator,
     gate_biases_from_quantiles,
     random_matched_quantiles,
 )
-from core.io_utils import save_arrays, write_csv, write_json
-from core.math_utils import loglog_slope, logspace, quantile
-from core.measurement import fisher_information_kl, fit_gamma
-from core.reduced_reference import metrics_for_beta
-from core.rnn_backend import train_forced_spectrum_rnn
+from rstlib.io_utils import save_arrays, write_csv, write_json
+from rstlib.math_utils import loglog_slope, logspace, quantile
+from rstlib.measurement import fisher_information_kl, fit_gamma
+from rstlib.reduced_reference import metrics_for_beta
+from rstlib.rnn_backend import train_forced_spectrum_rnn
 
 
 def _target_front(config: dict) -> list[dict]:
@@ -242,7 +242,7 @@ def run(config: dict, output_dir: Path) -> dict:
     # (gamma=2, the rigorous normalized-tail case), so the target slope is -1/2.
     # gamma_measured below is the KL-on-forced-spectrum CONSISTENCY check (should
     # recover ~forced_gamma); a genuine gamma in (2,3] needs the free-gate
-    # emergent-GELR milestone where the spectrum is no longer prescribed.
+    # free-gate experiment where the spectrum is no longer prescribed.
     gfit = [(r["beta_hat"], r["fisher_information_kl"]) for r in rows
             if r["fisher_information_kl"] == r["fisher_information_kl"] and r["fisher_information_kl"] > 0 and r["beta_hat"] > 0]
     gamma_measured = fit_gamma([b for b, _ in gfit], [f for _, f in gfit]) if len(gfit) >= 2 else None
@@ -295,7 +295,7 @@ def run(config: dict, output_dir: Path) -> dict:
                     beta_hat=[r["beta_hat"] for r in rows])
     write_json(output_dir / "summary.json", {
         "experiment": "front", "modality": "rnn", "backend": "multigate_rnn_beta_realization_diagnostic",
-        "claim_status": "V2a beta-realization plus autocorrelation diagnostic; not V2b learnability horizon",
+        "claim_status": "beta-realization plus autocorrelation diagnostic; not the learnability horizon",
         "num_points": len(rows), "num_paths": num_seeds * num_replicas, "hidden_size": hidden_size,
         "gate_mode": str(rnn_config.get("gate_mode", "anchored")),
         "lambda_mode": str(rnn_config.get("lambda_mode", "uniform")),
@@ -328,7 +328,7 @@ def run(config: dict, output_dir: Path) -> dict:
         "lambda_ratio_max": lam_ratio_max,
         "lambda_ratio_raw_max": lam_ratio_raw_max,
         "note": (
-            "RNN modality diagnostic, not the manuscript's V2 learnability front. "
+            "RNN modality diagnostic, not the manuscript's learnability front. "
             "Validated axes: beta realization and autocorrelation log-memory horizon "
             "under white-noise drive. MC is retained only as a diagnostic because the "
             "controlled diagonal-reservoir baseline shows it is rank-limited. Fisher "
@@ -339,8 +339,8 @@ def run(config: dict, output_dir: Path) -> dict:
             "memory at smaller beta). "
             "gamma_measured is the KL-on-forced-spectrum CONSISTENCY check (should recover "
             "~forced_gamma); a genuine gamma in (2,3] needs the free-gate emergent-GELR "
-            "milestone (lambda_mode=adamw). The V2b learnability-horizon experiment is "
-            "specified in v2_validation_design.md."
+            "experiment (lambda_mode=adamw). The learnability-horizon experiment is "
+            "specified in experimental_validation_plan.md."
         ),
     })
     return {"num_points": len(rows), "slope": slope, "path_slope_ci": slope_ci,

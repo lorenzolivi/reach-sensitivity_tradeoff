@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 import random
 
-from core.math_utils import logit, matched_quantiles
+from rstlib.math_utils import logit, matched_quantiles
 
 
 def truncated_pareto_quantile(

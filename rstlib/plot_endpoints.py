@@ -1,10 +1,10 @@
-"""V3 figure: endpoint reductions (Fisher determinant / Lyapunov exponent)."""
+"""Endpoint-reduction figure (Fisher determinant / Lyapunov exponent)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from analysis.plotting import COLORS, DPI_COMPLEX, read_csv, save_png, style_axes
+from rstlib.plotting import COLORS, DPI_COMPLEX, read_csv, save_png, style_axes
 import matplotlib.pyplot as plt
 
 
@@ -43,5 +43,5 @@ def plot(results_dir: Path, fig_dir: Path, dpi: int | None = None) -> list[Path]
                   loc="left", fontsize=10.5, weight="bold")
     style_axes(axR)
 
-    fig.suptitle("Endpoint reductions (V3)", fontsize=12, weight="bold", x=0.01, ha="left")
+    fig.suptitle("Endpoint reductions", fontsize=12, weight="bold", x=0.01, ha="left")
     return [save_png(fig, fig_dir / "v3_endpoint_reductions.png", dpi)]

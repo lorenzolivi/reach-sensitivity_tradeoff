@@ -7,7 +7,7 @@ reach (those are decoder-rank or dynamical proxies). Measuring it requires, for 
 fixed sample budget N, the largest temporal lag a *controlled-capacity nonlinear*
 decoder can resolve from the representation on held-out data.
 
-Why nonlinear + controlled capacity (see v2_validation_design.md):
+Why nonlinear + controlled capacity (see experimental_validation_plan.md):
   - a LINEAR readout rank-collapses (it measures a decoder/rank bottleneck, the
     failure we diagnosed for memory capacity);
   - an UNCAPPED decoder is capacity-limited, not sample-limited;

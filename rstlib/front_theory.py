@@ -1,4 +1,4 @@
-"""V2 theory modality: analytic reach--Fisher front.
+"""Theory modality: analytic reach--Fisher front.
 
 This legacy module name predates the emergent-RNN cleanup. It does not train an
 RNN and does not validate a forced-spectrum construction; it samples beta along
@@ -11,19 +11,19 @@ import math
 import random
 from pathlib import Path
 
-from core.characteristic_equation import omega_from_mapping, solve_beta
-from core.forced_spectrum import (
+from rstlib.characteristic_equation import omega_from_mapping, solve_beta
+from rstlib.forced_spectrum import (
     gate_biases_from_quantiles,
     hill_beta_estimator,
     random_matched_quantiles,
 )
-from core.io_utils import write_csv, write_json
-from core.math_utils import loglog_slope, logspace, quantile
-from core.reduced_reference import metrics_for_beta
+from rstlib.io_utils import write_csv, write_json
+from rstlib.math_utils import loglog_slope, logspace, quantile
+from rstlib.reduced_reference import metrics_for_beta
 
 
 def _target_front(config: dict) -> list[dict]:
-    """Beta targets from the same regular-broadening path used by V1/V3."""
+    """Beta targets from the same regular-broadening path used by the theory runs."""
     control = config["control"]
     theory = config["theory"]
     refs = []

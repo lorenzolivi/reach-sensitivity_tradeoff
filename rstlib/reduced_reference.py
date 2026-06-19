@@ -3,7 +3,7 @@
 This module is intentionally not an SDE solver. It evaluates the closed-form
 surrogate quantities that are already explicit in the validation plan:
 log-reach, Fisher information/stability, and a schematic steerability proxy.
-The next theoretical milestone is a separate Phi/IFT backend that computes
+The next theoretical step is a separate Phi/IFT backend that computes
 beta(omega) and G=||grad_omega beta|| from the characteristic equation.
 """
 
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 
-from core.math_utils import linspace
+from rstlib.math_utils import linspace
 
 
 def kappa_alpha(alpha_jump: float) -> float:

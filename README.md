@@ -1,111 +1,106 @@
-# The Reach–Sensitivity Trade-Off
+# The Reach-Sensitivity Trade-Off
 
 Code accompanying the ongoing project:
 
-**Lorenzo Livi**
-*The Reach–Sensitivity Trade-Off*
+**Lorenzo Livi**  
+*The Reach-Sensitivity Trade-Off*
 
 Preprint: forthcoming. Public manuscript links, DOI information, and the
 preferred release citation will be added once the preprint is public. The
-repository metadata is intentionally kept in template form until those details
-are finalized. The manuscript sources live in `latex/`.
+manuscript sources live in `latex/`.
 
 This repository contains the experimental-validation harness for the
-reach–sensitivity trade-off. The theory predicts that, in gated recurrent
-networks trained by SGD-like dynamics under heavy-tailed forcing, temporal
-reach can be increased only at the cost of parametric steerability and Fisher
-stability — a trade-off whose two classical limits are the Fisher-information
-edge of criticality and the Lyapunov edge of chaos.
+reach-sensitivity trade-off. The theory predicts that, in gated recurrent
+networks trained by SGD-like dynamics under heavy-tailed forcing, temporal reach
+can be increased only at the cost of parametric steerability and Fisher
+stability. The experiments are designed to test that mechanism, measure the
+reach-stability front, and relate its endpoints to the Fisher-information and
+Lyapunov criticality criteria.
 
-## What the harness verifies — three claims
+The current draft experimental plan is in `experimental_validation_plan.md`.
+That file is temporary: once the design is stable, the relevant details should
+move into the manuscript and the draft can be deleted.
 
-The campaign is organized around three claims (one per paper contribution).
-See `experimental_validation_plan.md` for the full plan.
+## Running Experiments
 
-- **V1 — the trade-off exists, from the susceptibility decoupling.** As reach is
-  maximized (`β → 0`), parametric steerability `𝒢 = ‖∇_ω β‖` vanishes while the
-  Fisher susceptibility `𝓘(β) = β^{-γ}` diverges — the two distinct
-  sensitivities are simultaneously at play.
-- **V2 — the trade-off is a navigable Pareto front.** Varying `β` across
-  `(β_min, 1)` traces a front of architecture–optimizer pairs, none dominating
-  another; the reach–Fisher-stability projection has slope `−1/γ`.
-- **V3 — the two endpoints recover the classical criteria exactly.** The lower
-  endpoint reproduces Fisher-information maximization (`det F → ∞`); the upper
-  endpoint reproduces the maximum-Lyapunov-exponent criterion (`Λ → 0`).
-
-## Two axes, two stages
-
-The harness has two independent command-line axes:
-
-- `--experiment {trade_off | front | endpoints}` — the scientific claim (V1/V2/V3).
-- `--profile {smoke | pilot | full}` — workload size only (does not change which
-  experiment runs).
-
-Data generation and analysis are kept **separate**, because generation is slow
-and portable while plotting is fast and local:
+Two launchers drive everything. `rst.sh` generates data; `plot_all.sh` renders
+figures. Both take an experiment and a profile:
 
 ```bash
-# 1) generate  (theory modality = the validated/analytic layer)
-python run.py     --experiment trade_off --modality theory --profile full
-python run.py     --experiment endpoints --modality theory --profile full
-
-# 2) analyze   (fast, local; reads artifacts only, never regenerates)
-python analyze.py --experiment trade_off --modality theory --profile full
+./rst.sh      exp2 smoke      # generate data for Experiment 2 (both modalities)
+./plot_all.sh exp2 smoke      # render its figures (>=400 dpi; 600 for complex)
 ```
 
-Each run gets one folder, `results/<experiment>_<modality>_<profile>/`, holding
-**everything for that run**: data, summaries, and figures. `run.py` writes the
-data and summaries; `analyze.py` writes the figures into the same folder, as PNGs
-at ≥400 dpi (600 dpi for scatter/colorbar/multi-panel figures; override `--dpi`).
+The three experiments map one-to-one to the manuscript's three results, and each
+runs in two modalities (`theory` = analytic reference, `rnn` = trained network):
 
-The modality axis is intentional:
+- `exp1` — the **susceptibility decoupling** (`G = ||grad_omega beta||` collapses
+  while the Fisher susceptibility `I(beta)` diverges as `beta -> 0`).
+- `exp2` — the **navigable Pareto front** (move along `beta` on the 2D
+  reach–Fisher projection `P_{R,S}`, slope `-1/gamma`); the controlled-spectrum
+  RNN is the workhorse.
+- `exp3` — the **endpoint reductions** (`det F` at `beta -> 0`, `Lambda` at
+  `beta -> 1`).
+- `emergent` — the free-gate **ecological complement** (`beta` emerges from a
+  swept knob, no spectral anchor).
 
-- `--modality theory` is the characteristic-equation reference and the analytic
-  reach–Fisher curves. V1 (decoupling) is **validated** here; the analytic V2/V3
-  curves are the theory's own predictions.
-- The **emergent-RNN modality** — train multi-gate RNNs under SGD-like (AdamW)
-  optimization, measure the *emergent* β from the GELR spectrum `μ=Λ·Γ`, and
-  evaluate the learnability horizon `R_N` and Fisher stability at that β̂ — is the
-  open V2/V3 milestone (`v2_validation_design.md`). It is **not yet built**.
-- The forced-spectrum RNN (`experiments/front_rnn.py`) is **quarantined sanity
-  tooling** ("can we recover a prescribed β?"), not validation evidence, and is
-  not in the run grid. Reservoir memory-capacity and autocorrelation-reach proxies
-  have been **pruned** from the validation path (they are not theory objects).
+```bash
+./rst.sh exp1 smoke           # decoupling: theory (rnn estimators planned)
+./rst.sh exp2 full            # Pareto front: theory + controlled rnn (background)
+./rst.sh exp3 smoke           # endpoints: theory (rnn estimators planned)
+./rst.sh emergent smoke       # free-gate complement
+./rst.sh all smoke            # everything
+```
 
-## Repository structure
+Two profiles: `smoke` (reduced, laptop, pipeline + sign checks; runs in the
+foreground) and `full` (publication-level, GPU/DGX, seeds/replicas/bootstrap;
+runs in the background with `.log`/`.pid` next to `results/`). Each run writes to:
+
+```text
+results/<exp>_<profile>/<modality>/
+```
+
+containing CSV tables, JSON summaries, compressed `.npz` arrays, and (after
+`plot_all.sh`) the rendered figures.
+
+The complete per-profile setup lives in `rstlib/profiles.py`; the launchers
+surface the headline knobs as env-overridable `--set section.key=value`
+overrides (see `./rst.sh --help`). The controlled-spectrum RNN (`exp2/rnn`) is
+the main workhorse for placing trained networks at known measured `beta`; the
+free-gate `emergent` run is the ecological complement. The `exp1/rnn` and
+`exp3/rnn` estimators (empirical `G`; `det F` / `Lambda`) are planned and wired
+as clearly-marked placeholders. Reservoir memory-capacity and autocorrelation
+observables are not treated as evidence; the forced-spectrum RNN remains as
+quarantined `beta`-recovery sanity tooling only.
+
+## Repository Structure
 
 ```text
 .
-├── run.py                          # data generation entry point (experiment x profile)
-├── analyze.py                      # analysis + plotting entry point (reads artifacts only)
-├── configs/{smoke,pilot,full}.yaml # profiles: workload size + control vector
-├── core/
-│   ├── characteristic_equation.py  # real Phi(beta;omega) root-find + IFT steerability
-│   ├── reduced_reference.py        # reduced closed-form reference curves
-│   ├── sde_reference.py            # backward-compatible import shim
-│   ├── forced_spectrum.py          # constructive gate-spectrum realization + beta estimators
-│   ├── measurement.py              # GELR combine, KL-Fisher, gamma fit
-│   ├── learnability.py             # learnability-horizon estimator + rank guard
-│   ├── rnn_backend.py              # quarantined forced-spectrum sanity backend
-│   ├── math_utils.py               # dependency-light numerics
-│   ├── io_utils.py                 # CSV/JSON + compressed .npz (save_arrays)
-│   └── config.py                   # profile loader (PyYAML or stdlib fallback)
-├── experiments/
-│   ├── trade_off.py                # V1: susceptibility decoupling
-│   ├── front.py                    # V2 theory implementation (legacy import path)
-│   ├── front_theory.py             # explicit alias for the theory modality
-│   ├── front_rnn.py                # quarantined forced-spectrum beta-recovery sanity tool
-│   ├── quarantine_observables.py   # pruned MC/autocorrelation diagnostics for quarantine only
-│   └── endpoints.py                # V3: endpoint reductions
-├── analysis/
-│   ├── plotting.py                 # shared plotting helpers (style, IO, save_png)
-│   ├── plot_trade_off.py           # V1 figure (decoupling)
-│   ├── plot_front.py               # V2 figure (reach-Fisher front + CI)
-│   └── plot_endpoints.py           # V3 figure (det F / Lambda)
-├── tests/                          # unit tests (estimators, backend, IFT vs finite-diff)
-├── experimental_validation_plan.md # the validation campaign plan
+├── rst.sh                          # data-generation launcher (exp x profile)
+├── plot_all.sh                     # figure/analysis launcher
+├── run.py                          # data-generation dispatcher (called by rst.sh)
+├── plot.py                         # figure dispatcher (called by plot_all.sh)
 ├── generate_pareto_figures.py      # schematic manuscript figures
+├── rstlib/                         # all library + experiment/plot logic
+│   ├── profiles.py                 # smoke/full setup (single source of truth)
+│   ├── characteristic_equation.py  # spectral equation root-find + IFT gradients
+│   ├── forced_spectrum.py          # gate-spectrum construction + beta estimators
+│   ├── learnability.py             # learnability-horizon estimator + guards
+│   ├── measurement.py              # GELR combine, KL-Fisher, gamma fit
+│   ├── reduced_reference.py        # closed-form reference curves
+│   ├── io_utils.py / math_utils.py # CSV/JSON/NPZ + dependency-light numerics
+│   ├── decoupling.py               # exp1 theory (susceptibility decoupling, IFT)
+│   ├── front_theory.py             # exp2 theory (analytic reach–Fisher front)
+│   ├── controlled.py               # exp2 rnn (controlled-spectrum placement)
+│   ├── endpoints_theory.py         # exp3 theory (endpoint reductions)
+│   ├── emergent.py                 # free-gate complement (rnn)
+│   ├── plot_*.py                   # one plotter per experiment/modality
+│   └── quarantine_*.py / rnn_backend.py  # quarantined forced-spectrum tooling
+├── results/                        # generated outputs (gitignored)
 ├── latex/                          # manuscript sources (Overleaf-managed)
+├── tests/                          # unit tests
+├── experimental_validation_plan.md # temporary draft plan
 ├── requirements.txt
 ├── CITATION.cff
 └── LICENSE
@@ -113,88 +108,27 @@ The modality axis is intentional:
 
 ## Requirements
 
+Python 3.9+.
+
 ```bash
 pip install -r requirements.txt
 ```
 
-Python 3.9+.
+- Analytic generation uses the standard library plus the repository code.
+- RNN generation requires PyTorch.
+- Plotting requires Matplotlib and NumPy.
 
-- **Generation** (`run.py`): the theory modality is **standard library only**.
-  The RNN modality requires PyTorch.
-- **Analysis** (`analyze.py`): requires Matplotlib and NumPy.
+## Key Artifacts
 
-## Current scope
+Controlled-spectrum RNN runs write:
 
-The harness is a runnable scaffold with one real theory backend in place.
+- `controlled_front.csv`: one row per measured beta point;
+- `controlled_horizon_curve.csv`: held-out score by beta, lag/window, and sample
+  budget;
+- `summary.json`: validity gates, slopes, beta errors, rank, and drift;
+- `controlled_spectra.npz`: spectra and beta traces.
 
-- `core.characteristic_equation` is the **real** ground truth: it solves the
-  spectral characteristic equation `Φ(β; ω) = η_G β² + Ψ*(β; ω) − κβ = 0`, with
-  the closed-form tempered-stable adjoint jump symbol `Ψ*`, a bracketed
-  root-find for `β(ω)` on `(0, λ)`, and the IFT steerability
-  `𝒢 = ‖∇_ω β‖`. V1 uses it directly: the decoupling (`𝒢 → 0` while
-  `𝓘 → ∞`) is measured, not assumed, and its IFT gradient is unit-tested
-  against finite differences.
-- **Aligned utilities** (`core.measurement`, `core.learnability`,
-  `core.forced_spectrum`): the GELR combine `μ = Λ·Γ`, KL-measured Fisher /
-  γ-fit, the β-estimator (truncated-Pareto MLE), and the learnability-horizon
-  estimator (controlled-capacity decoder + rank guard + the two `R_N` scaling
-  fits). Unit-tested without torch.
-- **Open milestone — the emergent-RNN experiment (V2/V3).** Train multi-gate RNNs
-  under SGD-like (AdamW) optimization, measure the *emergent* β from the GELR
-  spectrum, then evaluate the learnability horizon `R_N` and Fisher stability at
-  that β̂, and the `det F` / Lyapunov endpoints. This is the genuinely faithful
-  RNN validation and is **not yet built** (`v2_validation_design.md`).
-
-Pruned as not-theory-objects: reservoir baselines, reservoir memory capacity, and
-the autocorrelation-reach proxy. Quarantined as non-evidence sanity tooling: the
-forced-spectrum RNN (`experiments/front_rnn.py` + `core/rnn_backend.py`), whose
-only legitimate role is checking that a *prescribed* β is recoverable — it is not
-the paper's experiment, in which β **emerges** from training.
-
-## Statistical validation policy
-
-Full validation must be reported as an ensemble, not as a representative run.
-For each operating point on the front, the full profile runs multiple independent
-random seeds and replicas. The statistical unit is one complete quantile-homotopy
-path: construct the whole `β_target` sweep with matched quantiles, train/measure it
-under one seed/replica, compute the claim-level statistic on that path, and then
-average those statistics across paths.
-
-Minimum reporting standard for manuscript figures:
-
-- report mean estimates with 95% confidence intervals across independent paths;
-- report β̂ uncertainty from tail-threshold and bootstrap variation;
-- report slope uncertainty for the reach--Fisher-stability front;
-- report endpoint diagnostics (`det F`, `Λ_hat`) as seed-averaged curves with
-  uncertainty bands;
-- treat a claim as supported only if the uncertainty band preserves the predicted
-  qualitative sign or scaling trend.
-
-The smoke profile already exercises this bookkeeping at tiny scale. The full
-profile currently specifies `seeds: 8`, `replicas: 10`, and `bootstrap: 1000`;
-these values should be adjusted upward only if the pilot profile shows that the
-tail or endpoint estimators remain unstable.
-
-## Hardware and computational scope
-
-- **CPU / Apple Silicon** (e.g. a MacBook): smoke profiles, the
-  characteristic-equation backend, all analysis and plotting.
-- **CUDA / DGX**: pilot and full profiles once the RNN backend lands —
-  estimation (per-checkpoint tail fits, GELR spectra, `det F`, Lyapunov, and
-  bootstrap CIs) is the dominant cost and scales with hidden width, replicas,
-  seeds, and lag.
-
-The natural split is: develop and validate on the laptop, run production
-evidence on the DGX.
-
-## Artifact-format policy
-
-- Scalar-per-point tables → CSV; run/summary metadata → JSON. Plotting reads these.
-- Large raw arrays (per-neuron spectra × replicas/seeds, Lyapunov tangents, FIM
-  samples, bootstrap draws) → compressed `.npz` via `core.io_utils.save_arrays`
-  (`numpy.savez_compressed`). Never dump large arrays to CSV.
-
-Generated `results/` (data and figures) is kept out of git.
+Generated `results/` are kept out of git.
 
 ## Tests
 
@@ -202,10 +136,9 @@ Generated `results/` (data and figures) is kept out of git.
 python -m unittest discover -s tests
 ```
 
-Covers the beta-spectrum estimators (including planted-`β` recovery tests), the
-learnability-horizon estimator, the reduced reference curves, and the
-characteristic-equation backend (`Φ(β_root)=0`, convexity, the existence
-threshold, and the IFT gradient vs central finite differences).
+The tests cover the characteristic-equation backend, reduced reference curves,
+beta-spectrum estimators, GELR/Fisher utilities, learnability-horizon helpers,
+and RNN task-target construction.
 
 ## Citation
 

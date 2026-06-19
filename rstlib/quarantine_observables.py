@@ -4,8 +4,9 @@ These are reservoir-computing / dynamical-proxy observables (memory capacity and
 the autocorrelation log-horizon reach) that were used during exploration but are
 NOT objects the manuscript's theory invokes. The paper's reach is the learnability
 horizon R_N, measured on a TRAINED network (see core/learnability.py and
-v2_validation_design.md). These live here only so the quarantined forced-spectrum
-sanity tooling keeps importing; do not use them for V1/V2/V3 validation.
+experimental_validation_plan.md). These live here only so the quarantined
+forced-spectrum sanity tooling keeps importing; do not use them as validation
+evidence.
 """
 
 from __future__ import annotations

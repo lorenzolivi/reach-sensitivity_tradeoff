@@ -1,11 +1,11 @@
-"""V2 figure: prescribed front plus finite-spectrum estimator diagnostics."""
+"""Analytic front figure plus finite-spectrum estimator diagnostics."""
 
 from __future__ import annotations
 
 import math
 from pathlib import Path
 
-from analysis.plotting import COLORS, DPI_COMPLEX, read_csv, read_json, save_png, style_axes
+from rstlib.plotting import COLORS, DPI_COMPLEX, read_csv, read_json, save_png, style_axes
 import matplotlib.pyplot as plt
 
 
@@ -64,7 +64,7 @@ def plot(results_dir: Path, fig_dir: Path, dpi: int | None = None) -> list[Path]
     if modality == "rnn":
         # The RNN modality currently shows the autocorrelation reach diagnostic,
         # not the manuscript's learnability-horizon R_N front. Do not draw the
-        # -1/gamma target here; that target belongs to V2b once H_N is measured.
+        # -1/gamma target here; that target belongs with the measured H_N front.
         ax.text(
             0.03,
             0.04,
@@ -88,7 +88,7 @@ def plot(results_dir: Path, fig_dir: Path, dpi: int | None = None) -> list[Path]
         if modality == "rnn" else r"log-reach $\mathcal{R}_{N}$ (log axis)"
     )
     ax.set_ylabel(y_label)
-    title = "RNN beta-realization + dynamical diagnostic (V2a)" if modality == "rnn" else "Forced-spectrum reach--Fisher front (V2)"
+    title = "RNN beta-realization + dynamical diagnostic" if modality == "rnn" else "Forced-spectrum reach--Fisher front"
     ax.set_title(title, loc="left", fontsize=11, weight="bold")
     style_axes(ax)
     ax.legend(loc="best", frameon=False, fontsize=8.5)
@@ -143,4 +143,4 @@ def plot(results_dir: Path, fig_dir: Path, dpi: int | None = None) -> list[Path]
     style_axes(ax_diag)
     ax_diag.legend(loc="lower right", frameon=False, fontsize=8.5)
 
-    return [save_png(fig, fig_dir / "v2_reach_fisher_front.png", dpi)]
+    return [save_png(fig, fig_dir / "reach_fisher_front.png", dpi)]

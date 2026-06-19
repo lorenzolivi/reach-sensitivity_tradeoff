@@ -2,11 +2,11 @@ import unittest
 
 import numpy as np
 
-from core.forced_spectrum import (
+from rstlib.forced_spectrum import (
     time_constants_for_beta,
     truncated_pareto_beta_mle,
 )
-from core.measurement import (
+from rstlib.measurement import (
     fisher_information_kl,
     fit_gamma,
     gelr_effective_rates,

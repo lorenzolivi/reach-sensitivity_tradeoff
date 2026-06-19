@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Figure/analysis dispatcher for the reach--sensitivity validation.
+
+Called by ``plot_all.sh``. Reads the artifacts that ``run.py`` wrote under
+``results/<experiment>_<profile>/<modality>/`` and renders the figures back into
+that same folder. It never regenerates data. Figures are PNG at >=400 dpi (600
+for complex multi-panel/scatter figures; override with --dpi).
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+from pathlib import Path
+
+
+# (experiment, modality) -> plot module (None = nothing to plot for that cell).
+PLOTTERS = {
+    ("exp1", "theory"): "rstlib.plot_decoupling",
+    ("exp2", "theory"): "rstlib.plot_front",
+    ("exp2", "rnn"): "rstlib.plot_controlled",
+    ("exp3", "theory"): "rstlib.plot_endpoints",
+    ("emergent", "rnn"): "rstlib.plot_emergent",
+}
+
+EXPERIMENTS = sorted({exp for exp, _ in PLOTTERS} | {"exp3"})
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--experiment", required=True, choices=EXPERIMENTS)
+    p.add_argument("--modality", default="theory", choices=("theory", "rnn"))
+    p.add_argument("--profile", default="smoke", choices=("smoke", "full"))
+    p.add_argument("--results-root", default="results")
+    p.add_argument("--dpi", type=int, default=None, help="Override DPI (default 400/600).")
+    return p.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    key = (args.experiment, args.modality)
+    run_dir = Path(args.results_root) / f"{args.experiment}_{args.profile}" / args.modality
+
+    if key not in PLOTTERS:
+        print(f"[skip] no plotter for {args.experiment}/{args.modality}")
+        return
+    if not run_dir.exists():
+        print(f"[skip] no artifacts at {run_dir}; run rst.sh first")
+        return
+
+    module = importlib.import_module(PLOTTERS[key])
+    try:
+        paths = module.plot(run_dir, run_dir, args.dpi)
+    except FileNotFoundError as exc:
+        print(f"[skip] {args.experiment}/{args.modality}: missing artifact ({exc})")
+        return
+    for path in paths:
+        print(f"[ok] {args.experiment}/{args.modality}/{args.profile} -> {path}")
+
+
+if __name__ == "__main__":
+    main()

@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from core.learnability import (
+from rstlib.learnability import (
     effective_rank,
     horizon_inv_beta_slope,
     horizon_logN_slope,

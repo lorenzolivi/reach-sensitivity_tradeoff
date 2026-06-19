@@ -1,7 +1,7 @@
 import unittest
 
-from core.math_utils import loglog_slope
-from core.reduced_reference import metrics_for_beta
+from rstlib.math_utils import loglog_slope
+from rstlib.reduced_reference import metrics_for_beta
 
 
 class ReducedReferenceTests(unittest.TestCase):

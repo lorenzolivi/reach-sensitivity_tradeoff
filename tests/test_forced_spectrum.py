@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from core.forced_spectrum import (
+from rstlib.forced_spectrum import (
     hill_beta_estimator,
     random_matched_quantiles,
     time_constants_from_quantiles,

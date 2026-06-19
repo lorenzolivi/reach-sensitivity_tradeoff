@@ -1,4 +1,4 @@
-"""V1: susceptibility decoupling, from the real characteristic-equation backend.
+"""Susceptibility decoupling from the real characteristic-equation backend.
 
 We sweep the jump forcing eta_J (the broadening control), solve the
 characteristic equation Phi(beta; omega)=0 for the spectral exponent beta(omega),
@@ -7,7 +7,7 @@ and report the two *distinct* sensitivities that define the trade-off:
   - parametric steerability  G = ||grad_omega beta||  (IFT),
   - Fisher susceptibility    I(beta) = beta^{-gamma}.
 
-The decoupling claim (V1) is that as reach is maximized (beta -> 0), G collapses
+The decoupling claim is that as reach is maximized (beta -> 0), G collapses
 while I(beta) diverges. This is no longer a placeholder: G is the genuine IFT
 gradient norm and beta is the genuine root, so the two trends are measured, not
 assumed. The shared-gate variant collapses the time-scale population to a single
@@ -18,10 +18,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.characteristic_equation import grad_beta, omega_from_mapping, solve_beta, steerability
-from core.io_utils import write_csv, write_json
-from core.math_utils import logspace
-from core.reduced_reference import metrics_for_beta
+from rstlib.characteristic_equation import grad_beta, omega_from_mapping, solve_beta, steerability
+from rstlib.io_utils import write_csv, write_json
+from rstlib.math_utils import logspace
+from rstlib.reduced_reference import metrics_for_beta
 
 
 def run(config: dict, output_dir: Path) -> dict:

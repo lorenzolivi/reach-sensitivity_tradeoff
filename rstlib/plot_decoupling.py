@@ -1,10 +1,10 @@
-"""V1 figure: susceptibility decoupling (steerability vs Fisher information)."""
+"""Susceptibility-decoupling figure (steerability vs Fisher information)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from analysis.plotting import COLORS, DPI_SIMPLE, read_csv, read_json, save_png, style_axes
+from rstlib.plotting import COLORS, DPI_SIMPLE, read_csv, read_json, save_png, style_axes
 import matplotlib.pyplot as plt
 
 
@@ -39,7 +39,7 @@ def plot(results_dir: Path, fig_dir: Path, dpi: int | None = None) -> list[Path]
 
     summary = read_json(results_dir / "summary.json")
     held = summary.get("decoupling_holds")
-    ax.set_title(f"Susceptibility decoupling (V1) — decoupling_holds={held}",
+    ax.set_title(f"Susceptibility decoupling — decoupling_holds={held}",
                  loc="left", fontsize=11, weight="bold")
     style_axes(ax)
 

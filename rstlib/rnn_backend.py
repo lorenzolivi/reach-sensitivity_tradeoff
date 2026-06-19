@@ -38,12 +38,12 @@ from typing import Any
 
 import numpy as np
 
-from core.forced_spectrum import beta_estimator, gate_from_tau
-from core.math_utils import quantile
-from core.measurement import gelr_effective_rates
+from rstlib.forced_spectrum import beta_estimator, gate_from_tau
+from rstlib.math_utils import quantile
+from rstlib.measurement import gelr_effective_rates
 # memory_capacity / autocorrelation_reach are QUARANTINED (not validation objects).
-# This module is the quarantined forced-spectrum sanity tool, not V2 evidence.
-from experiments.quarantine_observables import autocorrelation_reach, memory_capacity
+# This module is the quarantined forced-spectrum sanity tool, not validation evidence.
+from rstlib.quarantine_observables import autocorrelation_reach, memory_capacity
 
 
 @dataclass
