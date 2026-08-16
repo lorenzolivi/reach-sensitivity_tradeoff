@@ -7,12 +7,16 @@ overrides from the launcher), runs the experiment, and writes its artifacts to
 
     results/<experiment>_<profile>/<modality>/
 
+An Experiment 1 calibration-only run instead writes
+``results/exp1_calibration_<profile>/<modality>/``.
+
 The three experiments map one-to-one to the manuscript's three results:
-  exp1 : the susceptibility decoupling (G = ||grad_omega beta|| collapses while
-         the Fisher susceptibility I(beta) diverges).
+  exp1 : task-preserving command authority of RSB selection versus
+         Fisher-critical selection, first canonically and then in DiagGate + AdamW.
   exp2 : the navigable Pareto front (moving along beta on the 2D reach--Fisher
          projection P_{R,S}, slope -1/gamma).
-  exp3 : the endpoint reductions (det F at beta->0, Lambda at beta->1).
+  exp3 : the endpoint reductions (uncapped scalar Fisher response at beta->0;
+         Lyapunov marginality under the stated closure at beta->1).
 The free-gate ``emergent`` complement is also available.
 """
 
@@ -20,24 +24,38 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 from pathlib import Path
 
-from rstlib.io_utils import ensure_dir, write_json
+from rstlib.core.io_utils import ensure_dir, write_json
 from rstlib.profiles import apply_override, load_profile
 
 
 # (experiment, modality) -> "module:run_callable" (None = not yet implemented).
 DISPATCH = {
-    ("exp1", "theory"): "rstlib.decoupling",      # decoupling via IFT / characteristic equation
-    ("exp1", "rnn"): None,                          # empirical G + I estimators (planned)
-    ("exp2", "theory"): "rstlib.front_theory",     # analytic reach--Fisher front
-    ("exp2", "rnn"): "rstlib.controlled",          # controlled-spectrum front placement
-    ("exp3", "theory"): "rstlib.endpoints_theory", # analytic endpoint reductions
-    ("exp3", "rnn"): None,                          # det F + Lyapunov estimators (planned)
-    ("emergent", "rnn"): "rstlib.emergent",        # free-gate ecological complement
+    ("exp1", "theory"): "rstlib.experiments.robustness",       # canonical prescription comparison
+    ("exp1", "rnn"): "rstlib.experiments.robustness_rnn",      # DiagGate + AdamW comparison
+    ("exp2", "theory"): "rstlib.experiments.front_theory",     # analytic reach--Fisher front
+    ("exp2", "rnn"): "rstlib.experiments.controlled",          # controlled-injection front placement
+    ("exp3", "theory"): "rstlib.experiments.endpoints_theory", # analytic endpoint reductions
+    ("exp3", "rnn"): None,                          # Fisher-response + Lyapunov estimators (planned)
+    ("emergent", "rnn"): "rstlib.experiments.emergent",        # free-gate ecological complement
 }
 
 EXPERIMENTS = sorted({exp for exp, _ in DISPATCH})
+GENERATED_ARTIFACT_SUFFIXES = {
+    ".csv", ".json", ".npy", ".npz", ".pdf", ".png", ".svg"
+}
+
+
+def clear_generated_artifacts(output_dir: Path) -> list[str]:
+    """Remove artifacts owned by an earlier run while preserving logs and PIDs."""
+    removed = []
+    for path in Path(output_dir).iterdir():
+        if path.is_file() and path.suffix.lower() in GENERATED_ARTIFACT_SUFFIXES:
+            path.unlink()
+            removed.append(path.name)
+    return sorted(removed)
 
 
 def parse_args() -> argparse.Namespace:
@@ -61,33 +79,52 @@ def main() -> None:
         supported = ", ".join(f"{e}/{m}" for e, m in sorted(DISPATCH))
         raise SystemExit(f"Unsupported {args.experiment}/{args.modality}. Supported: {supported}")
 
-    output_dir = Path(args.output_root) / f"{args.experiment}_{args.profile}" / args.modality
-    ensure_dir(output_dir)
-
     module_path = DISPATCH[key]
+    config = load_profile(args.profile)
+    for spec in args.overrides:
+        apply_override(config, spec)
+    calibration_only = bool(
+        args.experiment == "exp1"
+        and config.get("exp1", {}).get("calibration_only", False)
+    )
+    run_name = (
+        f"exp1_calibration_{args.profile}"
+        if calibration_only else f"{args.experiment}_{args.profile}"
+    )
+    output_dir = Path(args.output_root) / run_name / args.modality
+    ensure_dir(output_dir)
+    removed_artifacts = clear_generated_artifacts(output_dir)
+
     if module_path is None:
         # Wired but not yet implemented: leave a clear marker so the launcher
         # continues and the gap is visible in the results tree.
         msg = (
             f"{args.experiment}/{args.modality} estimators are not yet implemented "
-            f"(see experimental_validation_plan.md). No data generated."
+            f"(see the manuscript's Experimental validation section). "
+            "No data generated."
         )
         write_json(output_dir / "NOT_IMPLEMENTED.json", {"experiment": args.experiment,
                    "modality": args.modality, "status": "planned", "note": msg})
         print(f"[skip] {msg}")
         return
 
-    config = load_profile(args.profile)
-    for spec in args.overrides:
-        apply_override(config, spec)
-
     module = importlib.import_module(module_path)
     result = module.run(config=config, output_dir=output_dir)
+    resolver = getattr(module, "resolved_config", None)
+    resolved_path = output_dir / "resolved_config.json"
+    if resolved_path.exists():
+        resolved_config = json.loads(resolved_path.read_text())
+    else:
+        resolved_config = resolver(config) if resolver is not None else config
 
     write_json(output_dir / "run_metadata.json", {
         "experiment": args.experiment, "modality": args.modality,
         "profile": args.profile, "module": module_path,
-        "output_dir": str(output_dir), "result": result,
+        "output_dir": str(output_dir),
+        "removed_stale_artifacts": removed_artifacts,
+        "requested_config": config,
+        "config": resolved_config,
+        "result": result,
     })
     print(f"[ok] {args.experiment}/{args.modality}/{args.profile} -> {output_dir}")
 

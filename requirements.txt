@@ -1,10 +1,9 @@
-# Data generation (run.py) — smoke/pilot scaffold is standard library only.
+# Data generation (run.py) -- analytic runs are standard library only.
 #
-# Analysis + plotting (analyze.py) requires:
+# Analysis + plotting (plot.py / plot_all.sh) requires:
 matplotlib>=3.7
-numpy>=1.24          # also used by core.io_utils.save_arrays for compressed .npz output
-torch>=2.0           # required for --modality rnn
+numpy>=1.24          # also used by rstlib.io_utils.save_arrays for compressed .npz output
+torch>=2.0           # required for RNN modalities
 #
-# Full / DGX backends (multi-gate RNN + AdamW GELR, det F, Lyapunov) will add
-# pinned versions of:
+# Full / DGX endpoint diagnostics may add pinned versions of:
 # scipy

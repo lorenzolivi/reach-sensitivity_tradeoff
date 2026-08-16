@@ -34,8 +34,8 @@ usage() {
 plot_all.sh - plotting / analysis launcher for the Reach--Sensitivity Trade-off
 
 Usage:
-    ./plot_all.sh exp1     [smoke|full]   decoupling figure (theory)
-    ./plot_all.sh exp2     [smoke|full]   reach--Fisher front (theory + controlled rnn)
+    ./plot_all.sh exp1     [smoke|full]   Fisher-only versus RSB command comparison
+    ./plot_all.sh exp2     [smoke|full]   reach--Fisher front (theory + controlled-injection rnn)
     ./plot_all.sh exp3     [smoke|full]   endpoint reductions (theory)
     ./plot_all.sh emergent [smoke|full]   free-gate complement figure (rnn)
     ./plot_all.sh all      [smoke|full]   render every available figure
@@ -57,16 +57,21 @@ case "$PROFILE" in
     *) echo "Error: profile must be smoke or full, got '$PROFILE'." >&2; exit 2 ;;
 esac
 
-DPI_ARG=()
-[[ -n "${DPI:-}" ]] && DPI_ARG=(--dpi "$DPI")
-
 plot_one() {
     local exp="$1" modality="$2"
-    "$PY" "$SCRIPT_DIR/plot.py" --experiment "$exp" --modality "$modality" \
-        --profile "$PROFILE" --results-root "$RESULTS_DIR" "${DPI_ARG[@]}"
+    if [[ -n "${DPI:-}" ]]; then
+        "$PY" "$SCRIPT_DIR/plot.py" --experiment "$exp" --modality "$modality" \
+            --profile "$PROFILE" --results-root "$RESULTS_DIR" --dpi "$DPI"
+    else
+        "$PY" "$SCRIPT_DIR/plot.py" --experiment "$exp" --modality "$modality" \
+            --profile "$PROFILE" --results-root "$RESULTS_DIR"
+    fi
 }
 
-plot_exp1() { plot_one exp1 theory; }
+plot_exp1() {
+    plot_one exp1 theory
+    plot_one exp1 rnn
+}
 plot_exp2() { plot_one exp2 theory; plot_one exp2 rnn; }
 plot_exp3() { plot_one exp3 theory; }
 plot_emergent() { plot_one emergent rnn; }

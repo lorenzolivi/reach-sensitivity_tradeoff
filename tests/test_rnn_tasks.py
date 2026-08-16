@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from rstlib.emergent import _make_delay_batch, _torch
+from rstlib.experiments.emergent import _make_delay_batch, _torch
 
 
 class RNNTaskBatchTests(unittest.TestCase):

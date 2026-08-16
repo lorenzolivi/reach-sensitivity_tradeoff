@@ -16,11 +16,12 @@ from pathlib import Path
 
 # (experiment, modality) -> plot module (None = nothing to plot for that cell).
 PLOTTERS = {
-    ("exp1", "theory"): "rstlib.plot_decoupling",
-    ("exp2", "theory"): "rstlib.plot_front",
-    ("exp2", "rnn"): "rstlib.plot_controlled",
-    ("exp3", "theory"): "rstlib.plot_endpoints",
-    ("emergent", "rnn"): "rstlib.plot_emergent",
+    ("exp1", "theory"): "rstlib.analysis.plot_robustness",
+    ("exp1", "rnn"): "rstlib.analysis.plot_robustness",
+    ("exp2", "theory"): "rstlib.analysis.plot_front",
+    ("exp2", "rnn"): "rstlib.analysis.plot_controlled",
+    ("exp3", "theory"): "rstlib.analysis.plot_endpoints",
+    ("emergent", "rnn"): "rstlib.analysis.plot_emergent",
 }
 
 EXPERIMENTS = sorted({exp for exp, _ in PLOTTERS} | {"exp3"})

@@ -5,147 +5,127 @@ Code accompanying the ongoing project:
 **Lorenzo Livi**  
 *The Reach-Sensitivity Trade-Off*
 
-Preprint: forthcoming. Public manuscript links, DOI information, and the
-preferred release citation will be added once the preprint is public. The
-manuscript sources live in `latex/`.
+Preprint: forthcoming.
 
-This repository contains the experimental-validation harness for the
-reach-sensitivity trade-off. The theory predicts that, in gated recurrent
-networks trained by SGD-like dynamics under heavy-tailed forcing, temporal reach
-can be increased only at the cost of parametric steerability and Fisher
-stability. The experiments are designed to test that mechanism, measure the
-reach-stability front, and relate its endpoints to the Fisher-information and
-Lyapunov criticality criteria.
+This repository studies gated recurrent systems whose effective time-scale
+spectra emerge from coupled network and AdamW dynamics. The empirical campaign
+tests robust operating-band selection, controlled navigation of the reduced
+reach-Fisher front, and its endpoint reductions. Trained-network experiments
+use the manuscript's input- and state-dependent multi-gate DiagGate RNN.
 
-The current draft experimental plan is in `experimental_validation_plan.md`.
-That file is temporary: once the design is stable, the relevant details should
-move into the manuscript and the draft can be deleted.
+## Install
 
-## Running Experiments
-
-Two launchers drive everything. `rst.sh` generates data; `plot_all.sh` renders
-figures. Both take an experiment and a profile:
+Python 3.10+ is required.
 
 ```bash
-./rst.sh      exp2 smoke      # generate data for Experiment 2 (both modalities)
-./plot_all.sh exp2 smoke      # render its figures (>=400 dpi; 600 for complex)
+python -m pip install -r requirements.txt
 ```
 
-The three experiments map one-to-one to the manuscript's three results, and each
-runs in two modalities (`theory` = analytic reference, `rnn` = trained network):
+PyTorch is required for RNN runs. NumPy and Matplotlib are required for analysis
+and plotting.
 
-- `exp1` — the **susceptibility decoupling** (`G = ||grad_omega beta||` collapses
-  while the Fisher susceptibility `I(beta)` diverges as `beta -> 0`).
-- `exp2` — the **navigable Pareto front** (move along `beta` on the 2D
-  reach–Fisher projection `P_{R,S}`, slope `-1/gamma`); the controlled-spectrum
-  RNN is the workhorse.
-- `exp3` — the **endpoint reductions** (`det F` at `beta -> 0`, `Lambda` at
-  `beta -> 1`).
-- `emergent` — the free-gate **ecological complement** (`beta` emerges from a
-  swept knob, no spectral anchor).
+## Reproduce
+
+`rst.sh` generates data; `plot_all.sh` renders figures from existing data.
 
 ```bash
-./rst.sh exp1 smoke           # decoupling: theory (rnn estimators planned)
-./rst.sh exp2 full            # Pareto front: theory + controlled rnn (background)
-./rst.sh exp3 smoke           # endpoints: theory (rnn estimators planned)
-./rst.sh emergent smoke       # free-gate complement
-./rst.sh all smoke            # everything
+./rst.sh exp1 smoke
+./plot_all.sh exp1 smoke
 ```
 
-Two profiles: `smoke` (reduced, laptop, pipeline + sign checks; runs in the
-foreground) and `full` (publication-level, GPU/DGX, seeds/replicas/bootstrap;
-runs in the background with `.log`/`.pid` next to `results/`). Each run writes to:
+The experiment names are:
 
 ```text
-results/<exp>_<profile>/<modality>/
+exp1       Fisher-only versus RSB passive-response and active-command comparison
+exp2       controlled navigation of the reduced front
+exp3       endpoint reductions
+emergent   free-gate ecological complement
+all        all available experiments
 ```
 
-containing CSV tables, JSON summaries, compressed `.npz` arrays, and (after
-`plot_all.sh`) the rendered figures.
-
-The complete per-profile setup lives in `rstlib/profiles.py`; the launchers
-surface the headline knobs as env-overridable `--set section.key=value`
-overrides (see `./rst.sh --help`). The controlled-spectrum RNN (`exp2/rnn`) is
-the main workhorse for placing trained networks at known measured `beta`; the
-free-gate `emergent` run is the ecological complement. The `exp1/rnn` and
-`exp3/rnn` estimators (empirical `G`; `det F` / `Lambda`) are planned and wired
-as clearly-marked placeholders. Reservoir memory-capacity and autocorrelation
-observables are not treated as evidence; the forced-spectrum RNN remains as
-quarantined `beta`-recovery sanity tooling only.
-
-## Repository Structure
-
-```text
-.
-├── rst.sh                          # data-generation launcher (exp x profile)
-├── plot_all.sh                     # figure/analysis launcher
-├── run.py                          # data-generation dispatcher (called by rst.sh)
-├── plot.py                         # figure dispatcher (called by plot_all.sh)
-├── generate_pareto_figures.py      # schematic manuscript figures
-├── rstlib/                         # all library + experiment/plot logic
-│   ├── profiles.py                 # smoke/full setup (single source of truth)
-│   ├── characteristic_equation.py  # spectral equation root-find + IFT gradients
-│   ├── forced_spectrum.py          # gate-spectrum construction + beta estimators
-│   ├── learnability.py             # learnability-horizon estimator + guards
-│   ├── measurement.py              # GELR combine, KL-Fisher, gamma fit
-│   ├── reduced_reference.py        # closed-form reference curves
-│   ├── io_utils.py / math_utils.py # CSV/JSON/NPZ + dependency-light numerics
-│   ├── decoupling.py               # exp1 theory (susceptibility decoupling, IFT)
-│   ├── front_theory.py             # exp2 theory (analytic reach–Fisher front)
-│   ├── controlled.py               # exp2 rnn (controlled-spectrum placement)
-│   ├── endpoints_theory.py         # exp3 theory (endpoint reductions)
-│   ├── emergent.py                 # free-gate complement (rnn)
-│   ├── plot_*.py                   # one plotter per experiment/modality
-│   └── quarantine_*.py / rnn_backend.py  # quarantined forced-spectrum tooling
-├── results/                        # generated outputs (gitignored)
-├── latex/                          # manuscript sources (Overleaf-managed)
-├── tests/                          # unit tests
-├── experimental_validation_plan.md # temporary draft plan
-├── requirements.txt
-├── CITATION.cff
-└── LICENSE
-```
-
-## Requirements
-
-Python 3.9+.
+Each command accepts `smoke` or `full`. Smoke runs in the foreground and checks
+the full artifact path at reduced scale. Full runs use the publication profile
+and launch in the background. Experiment 1 full runs are intentionally blocked
+until the calibration and sample size are frozen in
+[`PREREGISTRATION.md`](PREREGISTRATION.md).
 
 ```bash
-pip install -r requirements.txt
+X_CALIBRATION_ONLY=1 DEVICE=cuda ./rst.sh exp1 full
 ```
 
-- Analytic generation uses the standard library plus the repository code.
-- RNN generation requires PyTorch.
-- Plotting requires Matplotlib and NumPy.
+This calibration-only route writes to `results/exp1_calibration_full/` and does
+not select or compare either strategy.
 
-## Key Artifacts
+The RNN device is selected automatically in the order CUDA, MPS, CPU. Override
+it only when needed:
 
-Controlled-spectrum RNN runs write:
+```bash
+DEVICE=cpu ./rst.sh exp1 smoke
+DEVICE=cuda ./rst.sh exp1 full
+```
 
-- `controlled_front.csv`: one row per measured beta point;
-- `controlled_horizon_curve.csv`: held-out score by beta, lag/window, and sample
-  budget;
-- `summary.json`: validity gates, slopes, beta errors, rank, and drift;
-- `controlled_spectra.npz`: spectra and beta traces.
+On macOS, one command can keep the machine awake through generation and
+plotting:
 
-Generated `results/` are kept out of git.
+```bash
+caffeinate -dimsu /bin/zsh -lc 'DEVICE=cpu ./rst.sh exp1 smoke && ./plot_all.sh exp1 smoke'
+```
+
+Generated artifacts are written to:
+
+```text
+results/<experiment>_<profile>/<modality>/
+```
+
+The complete profile definitions live in `rstlib/profiles.py`. Run
+`./rst.sh --help` for supported headline overrides.
+
+## Repository Layout
+
+The layout makes the division of labour structural: a simulation process that
+writes artifacts and an analysis/plotting process that only reads them.
+Changing a figure never requires rerunning an experiment.
+
+```text
+rst.sh, run.py         simulation launcher + dispatcher (writes results/)
+plot_all.sh, plot.py   analysis/plotting launcher + dispatcher (reads results/)
+rstlib/
+  profiles.py          smoke/full experiment configurations (preregistered values)
+  core/                shared theory, statistics, measurement, and I/O helpers
+  experiments/         simulation drivers dispatched by run.py; never render figures
+  analysis/            figure renderers dispatched by plot.py; read only persisted
+                       artifacts, never import experiment drivers
+                       (manuscript_figures.py draws the schematic latex/ figures)
+  quarantine/          quarantined forced-spectrum tooling; no dispatch entry
+diagnostics/           narrow verification scripts for specific assumptions
+                       (fisher_scaling bracket; reanalyze_calibration)
+tests/                 automated correctness tests for the library
+                       (test_architecture.py enforces the layout contract above)
+results/               generated experiment artifacts (per run directory)
+latex/                 manuscript sources (managed on Overleaf; local copy)
+```
+
+`tests/` and `diagnostics/` differ in kind: tests are fast, deterministic
+correctness checks of the code that run on every change; diagnostics are
+scientific checks of specific modelling assumptions that produce artifacts of
+their own.
+
+Standalone entry points:
+
+```bash
+python -m rstlib.analysis.manuscript_figures     # schematic manuscript figures
+python -m diagnostics.fisher_scaling.run         # Fisher-scaling bracket check
+python -m diagnostics.reanalyze_calibration ...  # re-derive calibration verdicts
+```
 
 ## Tests
 
 ```bash
 python -m unittest discover -s tests
+python -m unittest diagnostics.fisher_scaling.test_model
 ```
 
-The tests cover the characteristic-equation backend, reduced reference curves,
-beta-spectrum estimators, GELR/Fisher utilities, learnability-horizon helpers,
-and RNN task-target construction.
+## Citation And License
 
-## Citation
-
-This repository currently ships with template citation metadata only. Public
-manuscript links, DOI information, and the final preferred citation will be
-added later. A machine-readable `CITATION.cff` file is included.
-
-## License
-
-Released under the MIT License. See `LICENSE`.
+Citation metadata is provided in `CITATION.cff`. The project is released under
+the MIT License; see `LICENSE`.
