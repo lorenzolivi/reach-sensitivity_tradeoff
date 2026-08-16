@@ -42,6 +42,11 @@ SMOKE: dict[str, Any] = {
         "seed": 109,
         "confirmatory": False,
         "calibration_only": False,
+        "power_pilot": False,
+        # Keeps every development-pilot stochastic stream disjoint from the
+        # later confirmatory stream while retaining deterministic reproduction.
+        "power_pilot_seed_offset": 100_000_000,
+        "calibration_schedule_frozen": False,
         "preregistration_frozen": False,
         "disturbance_calibration_mode": "calibrate",
         "command_cadence_calibration_mode": "calibrate",
@@ -379,6 +384,11 @@ FULL: dict[str, Any] = {
     "exp1": {
         "confirmatory": True,
         "calibration_only": False,
+        "power_pilot": False,
+        "power_pilot_seed_offset": 100_000_000,
+        # Set true only after the publication calibration has been reviewed and
+        # its accepted schedules have replaced the provisional values below.
+        "calibration_schedule_frozen": False,
         # Deliberately blocked until publication-profile calibration is
         # independently reviewed and frozen in PREREGISTRATION.md.
         "preregistration_frozen": False,
@@ -514,6 +524,9 @@ FULL: dict[str, Any] = {
         # Exactly one final baseline native window, including snapshot count.
         "rnn_command_measurement_steps": 250,
         "rnn_command_measurement_snapshots": 20,
+        # Replace with the reviewed calibration output before setting
+        # calibration_schedule_frozen=True.
+        "rnn_command_reference_log_displacement": None,
         "rnn_command_cadence_minimum_reference_response": 0.01,
         "rnn_command_cadence_minimum_sign_agreement": 0.80,
         "rnn_command_cadence_minimum_expected_sign_consistency": 0.80,

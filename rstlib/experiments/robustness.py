@@ -65,8 +65,12 @@ def _canonical_cfg(config: Mapping) -> dict:
     defaults = {
         "protocol_version": EXPERIMENT1_PROTOCOL_VERSION,
         "seed": int(profile.get("seed", 0)),
+        "profile_name": str(profile.get("name", "smoke")),
         "confirmatory": str(profile.get("name", "smoke")) == "full",
         "calibration_only": False,
+        "power_pilot": False,
+        "power_pilot_seed_offset": 100_000_000,
+        "calibration_schedule_frozen": False,
         "preregistration_frozen": False,
         "confidence": 0.95,
         "bootstrap": 500,
@@ -137,6 +141,19 @@ def _canonical_cfg(config: Mapping) -> dict:
         "power_simulations": 4000,
     }
     defaults.update(exp)
+    # The CLI-selected profile is part of the run role and cannot be spoofed by
+    # an Experiment 1 override.
+    defaults["profile_name"] = str(profile.get("name", "smoke"))
+    base_seed = int(defaults["seed"])
+    pilot_offset = int(defaults["power_pilot_seed_offset"])
+    if pilot_offset < 10_000_000:
+        raise ValueError("power_pilot_seed_offset must reserve a disjoint seed namespace")
+    defaults["base_seed"] = base_seed
+    defaults["seed"] = base_seed + pilot_offset if bool(defaults["power_pilot"]) else base_seed
+    defaults["seed_namespace"] = (
+        "publication_power_pilot" if bool(defaults["power_pilot"])
+        else "confirmatory_or_smoke"
+    )
     if "canonical_fisher_information_cap" in exp:
         defaults["fisher_information_cap"] = float(
             exp["canonical_fisher_information_cap"]
@@ -922,13 +939,31 @@ def _simulate_trial(
 
 def run(config: Mapping, output_dir: Path) -> dict:
     cfg = _canonical_cfg(config)
+    if bool(cfg["confirmatory"]) and str(cfg["profile_name"]) != "full":
+        raise ValueError("Experiment 1 confirmatory runs require the full profile")
+    if bool(cfg["power_pilot"]):
+        if str(cfg["profile_name"]) != "full":
+            raise ValueError("the Experiment 1 power pilot requires the full profile")
+        if bool(cfg["calibration_only"]) or bool(cfg["confirmatory"]):
+            raise ValueError("the power pilot must be noncalibration and nonconfirmatory")
+        if bool(cfg["preregistration_frozen"]):
+            raise ValueError("the power pilot must precede the confirmatory freeze")
+        if not bool(cfg["calibration_schedule_frozen"]):
+            raise ValueError("the power pilot requires a reviewed calibration schedule")
+        if str(cfg["disturbance_calibration_mode"]) != "frozen":
+            raise ValueError("the power pilot requires a reviewed frozen disturbance schedule")
     if bool(cfg["calibration_only"]):
         if bool(cfg["confirmatory"]):
             raise ValueError("calibration-only runs cannot be confirmatory")
+        if bool(cfg["preregistration_frozen"]):
+            raise ValueError("the final preregistration freeze blocks recalibration")
+        if bool(cfg["calibration_schedule_frozen"]):
+            raise ValueError("unfreeze the calibration schedule before recalibrating")
         if str(cfg["disturbance_calibration_mode"]) != "calibrate":
             raise ValueError("calibration-only runs require calibration mode")
     elif bool(cfg["confirmatory"]) and (
         not bool(cfg["preregistration_frozen"])
+        or not bool(cfg["calibration_schedule_frozen"])
         or str(cfg["disturbance_calibration_mode"]) != "frozen"
     ):
         raise ValueError(
@@ -991,9 +1026,11 @@ def run(config: Mapping, output_dir: Path) -> dict:
             "modality": "theory",
             "protocol_version": EXPERIMENT1_PROTOCOL_VERSION,
             "phase": "strategy_blind_disturbance_calibration_only",
+            "seed_namespace": str(cfg["seed_namespace"]),
             "disturbance_calibration": disturbance_calibration,
             "comparative_outcomes_computed": False,
             "preregistration_frozen": False,
+            "calibration_schedule_frozen": False,
         })
         return {
             "phase": "calibration_only",
@@ -1123,7 +1160,7 @@ def run(config: Mapping, output_dir: Path) -> dict:
     passive_pairs = paired_passive_differences(
         trials, condition=passive_condition
     )
-    if bool(cfg["confirmatory"]):
+    if bool(cfg["confirmatory"]) or bool(cfg["power_pilot"]):
         power = covariance_aware_power(
             endpoint_analysis["paired_seed_rows"],
             margin=float(cfg["task_noninferiority_margin"]),
@@ -1134,6 +1171,11 @@ def run(config: Mapping, output_dir: Path) -> dict:
             max_pairs=int(cfg["power_max_pairs"]),
             simulations=int(cfg["power_simulations"]),
             seed=int(cfg["seed"]) + 550_000,
+        )
+        power["planning_role"] = (
+            "pre_freeze_publication_profile_power_pilot"
+            if bool(cfg["power_pilot"])
+            else "post_freeze_confirmatory_diagnostic"
         )
     else:
         # Preregistration: sample-size planning derives only from a
@@ -1183,6 +1225,15 @@ def run(config: Mapping, output_dir: Path) -> dict:
         "experiment": "exp1",
         "modality": "theory",
         "protocol_version": EXPERIMENT1_PROTOCOL_VERSION,
+        "run_phase": (
+            "publication_profile_power_pilot"
+            if bool(cfg["power_pilot"])
+            else "confirmatory" if bool(cfg["confirmatory"])
+            else "development_smoke"
+        ),
+        "seed_namespace": str(cfg["seed_namespace"]),
+        "base_seed": int(cfg["base_seed"]),
+        "effective_seed": int(cfg["seed"]),
         "claim": (
             "On one task-feasible operating domain and under identical control "
             "budgets, RSB selection retains non-inferior task performance while "
@@ -1298,6 +1349,7 @@ def run(config: Mapping, output_dir: Path) -> dict:
         "power_diagnostic": power,
         "smoke_is_confirmatory": bool(cfg["confirmatory"]),
         "preregistration_frozen": bool(cfg["preregistration_frozen"]),
+        "calibration_schedule_frozen": bool(cfg["calibration_schedule_frozen"]),
     }
     write_json(output_dir / "summary.json", summary)
     return {

@@ -10,7 +10,10 @@ from pathlib import Path
 import numpy as np
 
 from rstlib.profiles import load_profile
-from rstlib.experiments.robustness import run as run_canonical
+from rstlib.experiments.robustness import (
+    resolved_config as resolved_canonical_config,
+    run as run_canonical,
+)
 from rstlib.experiments.robustness_rnn import (
     _command_measurement_resolution,
     _measurement_offsets,
@@ -18,6 +21,7 @@ from rstlib.experiments.robustness_rnn import (
     run as run_rnn,
 )
 from rstlib.core.measurement import truncated_pareto_fisher
+from rstlib.core.io_utils import experiment_run_name
 from run import clear_generated_artifacts
 from rstlib.core.strategy_comparison import (
     EXACT_LAW_ESTIMATOR,
@@ -790,6 +794,82 @@ class OperationalEndpointTests(unittest.TestCase):
             ),
             "unresolved",
         )
+
+
+class RunRoleTests(unittest.TestCase):
+    def test_run_roles_have_separate_artifact_directories(self):
+        self.assertEqual(experiment_run_name("exp1", "full"), "exp1_full")
+        self.assertEqual(
+            experiment_run_name("exp1", "full", calibration_only=True),
+            "exp1_calibration_full",
+        )
+        self.assertEqual(
+            experiment_run_name("exp1", "full", power_pilot=True),
+            "exp1_power_pilot_full",
+        )
+
+    def test_invalid_special_run_roles_fail(self):
+        with self.assertRaisesRegex(ValueError, "mutually exclusive"):
+            experiment_run_name(
+                "exp1", "full", calibration_only=True, power_pilot=True
+            )
+        with self.assertRaisesRegex(ValueError, "requires the full profile"):
+            experiment_run_name("exp1", "smoke", power_pilot=True)
+        with self.assertRaisesRegex(ValueError, "only for Experiment 1"):
+            experiment_run_name("exp2", "full", power_pilot=True)
+
+    def test_power_pilot_uses_disjoint_seed_namespace(self):
+        standard = load_profile("full")
+        standard["exp1"]["confirmatory"] = False
+        pilot = load_profile("full")
+        pilot["exp1"].update({"confirmatory": False, "power_pilot": True})
+
+        canonical_standard = resolved_canonical_config(standard)
+        canonical_pilot = resolved_canonical_config(pilot)
+        rnn_standard = resolved_rnn_config(standard)
+        rnn_pilot = resolved_rnn_config(pilot)
+        offset = int(pilot["exp1"]["power_pilot_seed_offset"])
+
+        self.assertEqual(
+            canonical_pilot["seed"], canonical_standard["seed"] + offset
+        )
+        self.assertEqual(rnn_pilot["seed"], rnn_standard["seed"] + offset)
+        self.assertEqual(canonical_pilot["seed_namespace"], "publication_power_pilot")
+        self.assertEqual(rnn_pilot["seed_namespace"], "publication_power_pilot")
+
+    def test_power_pilot_is_blocked_before_calibration_review(self):
+        config = load_profile("full")
+        config["exp1"].update({"confirmatory": False, "power_pilot": True})
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(ValueError, "reviewed calibration"):
+                run_canonical(config, Path(temporary))
+            with self.assertRaisesRegex(ValueError, "reviewed calibration"):
+                run_rnn(config, Path(temporary))
+
+    def test_confirmatory_role_requires_publication_profile(self):
+        config = load_profile("smoke")
+        config["exp1"]["confirmatory"] = True
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(ValueError, "full profile"):
+                run_canonical(config, Path(temporary))
+            with self.assertRaisesRegex(ValueError, "full profile"):
+                run_rnn(config, Path(temporary))
+
+    def test_final_freeze_blocks_recalibration(self):
+        config = load_profile("full")
+        config["exp1"].update({
+            "confirmatory": False,
+            "calibration_only": True,
+            "calibration_schedule_frozen": False,
+            "preregistration_frozen": True,
+            "disturbance_calibration_mode": "calibrate",
+            "command_cadence_calibration_mode": "calibrate",
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(ValueError, "freeze blocks recalibration"):
+                run_canonical(config, Path(temporary))
+            with self.assertRaisesRegex(ValueError, "freeze blocks recalibration"):
+                run_rnn(config, Path(temporary))
 
 
 class CanonicalPipelineTests(unittest.TestCase):

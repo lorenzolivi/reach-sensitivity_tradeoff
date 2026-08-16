@@ -7,9 +7,9 @@ rstlib/core is the shared leaf layer. These tests scan every import statement
 (including function-local ones) so a violation fails CI instead of silently
 eroding the contract:
 
-  * core imports no other rstlib layer and never imports matplotlib;
-  * experiments never import matplotlib or rstlib.analysis (figures must be
-    derivable from persisted artifacts alone);
+  * core imports no other rstlib layer and never imports matplotlib or torch;
+  * experiments never import matplotlib, rstlib.analysis, or quarantine
+    (figures must be derivable from persisted artifacts alone);
   * analysis never imports rstlib.experiments, rstlib.quarantine, or torch
     (changing a figure must never require rerunning or loading an experiment);
   * quarantine never imports matplotlib or rstlib.analysis.
@@ -18,33 +18,63 @@ eroding the contract:
 from __future__ import annotations
 
 import ast
+import tempfile
 import unittest
 from pathlib import Path
 
 RSTLIB = Path(__file__).resolve().parent.parent / "rstlib"
+REPOSITORY_ROOT = RSTLIB.parent
 
 
-def _imported_modules(path: Path) -> set[str]:
-    """All dotted module names imported anywhere in the file."""
+def _package_name(path: Path) -> str:
+    relative = path.resolve().relative_to(REPOSITORY_ROOT.resolve())
+    parts = list(relative.with_suffix("").parts)
+    parts.pop()
+    return ".".join(parts)
+
+
+def _imported_modules(path: Path, *, package: str | None = None) -> set[str]:
+    """All absolute module names imported anywhere in the file."""
     tree = ast.parse(path.read_text(), filename=str(path))
+    package_parts = (package or _package_name(path)).split(".")
     modules: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            modules.add(node.module)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level == 0:
+                if node.module:
+                    modules.add(node.module)
+                    modules.update(
+                        f"{node.module}.{alias.name}" for alias in node.names
+                    )
+                continue
+            retained = len(package_parts) - (node.level - 1)
+            if retained < 0:
+                modules.add("<invalid-relative-import>")
+                continue
+            parts = package_parts[:retained]
+            if node.module:
+                parts.extend(node.module.split("."))
+                modules.add(".".join(parts))
+            else:
+                modules.update(
+                    ".".join(parts + alias.name.split("."))
+                    for alias in node.names
+                )
     return modules
 
 
 def _violations(package: str, forbidden_prefixes: tuple[str, ...]) -> list[str]:
     found = []
-    for path in sorted((RSTLIB / package).glob("*.py")):
+    for path in sorted((RSTLIB / package).rglob("*.py")):
         for module in sorted(_imported_modules(path)):
             if any(
                 module == p or module.startswith(p + ".")
                 for p in forbidden_prefixes
             ):
-                found.append(f"{package}/{path.name} imports {module}")
+                relative = path.relative_to(RSTLIB)
+                found.append(f"{relative} imports {module}")
     return found
 
 
@@ -59,6 +89,7 @@ class TwoProcessContractTests(unittest.TestCase):
                 "core",
                 (
                     "matplotlib",
+                    "torch",
                     "rstlib.experiments",
                     "rstlib.analysis",
                     "rstlib.quarantine",
@@ -69,7 +100,10 @@ class TwoProcessContractTests(unittest.TestCase):
 
     def test_simulation_process_never_renders(self) -> None:
         self.assertEqual(
-            _violations("experiments", ("matplotlib", "rstlib.analysis")),
+            _violations(
+                "experiments",
+                ("matplotlib", "rstlib.analysis", "rstlib.quarantine"),
+            ),
             [],
         )
 
@@ -87,6 +121,53 @@ class TwoProcessContractTests(unittest.TestCase):
             _violations("quarantine", ("matplotlib", "rstlib.analysis")),
             [],
         )
+
+    def test_relative_imports_are_resolved_before_policy_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            probe = Path(temporary) / "probe.py"
+            probe.write_text(
+                "from ..experiments import robustness\n"
+                "from .. import quarantine\n"
+            )
+            self.assertIn(
+                "rstlib.experiments",
+                _imported_modules(probe, package="rstlib.analysis"),
+            )
+            self.assertIn(
+                "rstlib.quarantine",
+                _imported_modules(probe, package="rstlib.analysis"),
+            )
+
+    def test_from_package_import_layer_is_resolved(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            probe = Path(temporary) / "probe.py"
+            probe.write_text("from rstlib import experiments\n")
+            self.assertIn(
+                "rstlib.experiments",
+                _imported_modules(probe, package="rstlib.analysis"),
+            )
+
+    def test_profiles_remain_dependency_light(self) -> None:
+        modules = _imported_modules(RSTLIB / "profiles.py")
+        forbidden = (
+            "matplotlib", "torch", "rstlib.experiments",
+            "rstlib.analysis", "rstlib.quarantine",
+        )
+        self.assertFalse(any(
+            module == prefix or module.startswith(prefix + ".")
+            for module in modules for prefix in forbidden
+        ))
+
+    def test_quarantine_has_no_dispatch_entry(self) -> None:
+        from run import DISPATCH
+
+        dispatched = [value for value in DISPATCH.values() if value is not None]
+        self.assertFalse(any(".quarantine." in value for value in dispatched))
+
+    def test_manuscript_figures_default_to_repository_latex_tree(self) -> None:
+        from rstlib.analysis.manuscript_figures import DEFAULT_OUTDIR
+
+        self.assertEqual(DEFAULT_OUTDIR, REPOSITORY_ROOT / "latex" / "figures")
 
 
 if __name__ == "__main__":

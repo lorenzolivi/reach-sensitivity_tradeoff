@@ -117,10 +117,27 @@ def _rnn_cfg(config: Mapping) -> dict:
     command_minimum_valid_fraction = float(exp.get(
         "rnn_command_cadence_minimum_valid_fraction", 0.80
     ))
+    power_pilot = bool(exp.get("power_pilot", False))
+    base_seed = int(exp.get("seed", profile.get("seed", 0)))
+    power_pilot_seed_offset = int(exp.get(
+        "power_pilot_seed_offset", 100_000_000
+    ))
+    if power_pilot_seed_offset < 10_000_000:
+        raise ValueError("power_pilot_seed_offset must reserve a disjoint seed namespace")
     cfg.update({
         "protocol_version": EXPERIMENT1_PROTOCOL_VERSION,
         "profile_name": str(profile.get("name", "smoke")),
-        "seed": int(exp.get("seed", profile.get("seed", 0))),
+        "base_seed": base_seed,
+        "seed": base_seed + power_pilot_seed_offset if power_pilot else base_seed,
+        "seed_namespace": (
+            "publication_power_pilot" if power_pilot
+            else "confirmatory_or_smoke"
+        ),
+        "power_pilot": power_pilot,
+        "power_pilot_seed_offset": power_pilot_seed_offset,
+        "calibration_schedule_frozen": bool(exp.get(
+            "calibration_schedule_frozen", False
+        )),
         "confirmatory": bool(exp.get(
             "confirmatory", str(profile.get("name", "smoke")) == "full"
         )),
@@ -442,7 +459,8 @@ def _rnn_cfg(config: Mapping) -> dict:
     if float(cfg["controller_energy_budget"]) <= 0.0:
         raise ValueError("RNN controller energy budget must be positive")
     if (
-        bool(cfg["preregistration_frozen"])
+        bool(cfg["calibration_schedule_frozen"])
+        and (bool(cfg["preregistration_frozen"]) or bool(cfg["power_pilot"]))
         and str(cfg["command_cadence_calibration_mode"]) == "frozen"
         and (
             cfg["command_reference_log_displacement"] is None
@@ -2530,9 +2548,29 @@ def _simulate_rnn_trial(
 
 def run(config: Mapping, output_dir: Path) -> dict:
     cfg = _rnn_cfg(config)
+    if bool(cfg["confirmatory"]) and str(cfg["profile_name"]) != "full":
+        raise ValueError("Experiment 1 confirmatory runs require the full profile")
+    if bool(cfg["power_pilot"]):
+        if str(cfg["profile_name"]) != "full":
+            raise ValueError("the Experiment 1 power pilot requires the full profile")
+        if bool(cfg["calibration_only"]) or bool(cfg["confirmatory"]):
+            raise ValueError("the power pilot must be noncalibration and nonconfirmatory")
+        if bool(cfg["preregistration_frozen"]):
+            raise ValueError("the power pilot must precede the confirmatory freeze")
+        if not bool(cfg["calibration_schedule_frozen"]):
+            raise ValueError("the power pilot requires reviewed calibration schedules")
+        if (
+            str(cfg["disturbance_calibration_mode"]) != "frozen"
+            or str(cfg["command_cadence_calibration_mode"]) != "frozen"
+        ):
+            raise ValueError("the power pilot requires both reviewed frozen schedules")
     if bool(cfg["calibration_only"]):
         if bool(cfg["confirmatory"]):
             raise ValueError("calibration-only runs cannot be confirmatory")
+        if bool(cfg["preregistration_frozen"]):
+            raise ValueError("the final preregistration freeze blocks recalibration")
+        if bool(cfg["calibration_schedule_frozen"]):
+            raise ValueError("unfreeze the calibration schedules before recalibrating")
         if (
             str(cfg["disturbance_calibration_mode"]) != "calibrate"
             or str(cfg["command_cadence_calibration_mode"]) != "calibrate"
@@ -2542,6 +2580,7 @@ def run(config: Mapping, output_dir: Path) -> dict:
             )
     elif bool(cfg["confirmatory"]) and (
         not bool(cfg["preregistration_frozen"])
+        or not bool(cfg["calibration_schedule_frozen"])
         or str(cfg["disturbance_calibration_mode"]) != "frozen"
         or str(cfg["command_cadence_calibration_mode"]) != "frozen"
     ):
@@ -2630,6 +2669,7 @@ def run(config: Mapping, output_dir: Path) -> dict:
             "optimizer": "AdamW",
             "protocol_version": EXPERIMENT1_PROTOCOL_VERSION,
             "phase": "strategy_blind_schedule_calibration_only",
+            "seed_namespace": str(cfg["seed_namespace"]),
             "task_delay": int(delay),
             "task_difficulty_calibration_ready": bool(calibration_ready),
             "law_space_reference": law_space_reference,
@@ -2639,6 +2679,7 @@ def run(config: Mapping, output_dir: Path) -> dict:
             "command_schedule": command_schedule,
             "comparative_outcomes_computed": False,
             "preregistration_frozen": False,
+            "calibration_schedule_frozen": False,
         })
         return {
             "phase": "calibration_only",
@@ -3089,7 +3130,7 @@ def run(config: Mapping, output_dir: Path) -> dict:
     passive_pairs = paired_passive_differences(
         trials, condition=passive_condition
     )
-    if str(cfg["profile_name"]) == "full":
+    if bool(cfg["confirmatory"]) or bool(cfg["power_pilot"]):
         power = covariance_aware_power(
             endpoint_analysis["paired_seed_rows"],
             margin=float(cfg["task_noninferiority_margin"]),
@@ -3100,6 +3141,11 @@ def run(config: Mapping, output_dir: Path) -> dict:
             max_pairs=int(cfg["power_max_pairs"]),
             simulations=int(cfg["power_simulations"]),
             seed=int(cfg["seed"]) + 950_000,
+        )
+        power["planning_role"] = (
+            "pre_freeze_publication_profile_power_pilot"
+            if bool(cfg["power_pilot"])
+            else "post_freeze_confirmatory_diagnostic"
         )
     else:
         # Preregistration: sample-size planning derives only from a
@@ -3296,6 +3342,15 @@ def run(config: Mapping, output_dir: Path) -> dict:
         "architecture": "input- and state-dependent multi-gate DiagGate RNN",
         "optimizer": "AdamW",
         "protocol_version": EXPERIMENT1_PROTOCOL_VERSION,
+        "run_phase": (
+            "publication_profile_power_pilot"
+            if bool(cfg["power_pilot"])
+            else "confirmatory" if bool(cfg["confirmatory"])
+            else "development_smoke"
+        ),
+        "seed_namespace": str(cfg["seed_namespace"]),
+        "base_seed": int(cfg["base_seed"]),
+        "effective_seed": int(cfg["seed"]),
         "claim": (
             "On one task-feasible operating domain and under identical AdamW, "
             "actuation, and energy budgets, RSB selection retains non-inferior "
@@ -3502,6 +3557,7 @@ def run(config: Mapping, output_dir: Path) -> dict:
         "claim_status": status,
         "power_diagnostic": power,
         "preregistration_frozen": bool(cfg["preregistration_frozen"]),
+        "calibration_schedule_frozen": bool(cfg["calibration_schedule_frozen"]),
         "scope": (
             "The RNN steerability condition and feedback controller are relative "
             "to the declared eta_G actuator family; no global controllability "

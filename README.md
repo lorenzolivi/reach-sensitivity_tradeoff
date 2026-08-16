@@ -45,23 +45,28 @@ all        all available experiments
 
 Each command accepts `smoke` or `full`. Smoke runs in the foreground and checks
 the full artifact path at reduced scale. Full runs use the publication profile
-and launch in the background. Experiment 1 full runs are intentionally blocked
-until the calibration and sample size are frozen in
-[`PREREGISTRATION.md`](PREREGISTRATION.md).
+and launch in the background. Experiment 1 uses three publication-profile
+stages: strategy-blind calibration, a disjoint power pilot, and the frozen
+confirmatory run. The latter two remain blocked until their preceding review is
+recorded in [`PREREGISTRATION.md`](PREREGISTRATION.md) and the corresponding
+freeze flag in `rstlib/profiles.py` is set.
 
 ```bash
-X_CALIBRATION_ONLY=1 DEVICE=cuda ./rst.sh exp1 full
+X_CALIBRATION_ONLY=1 ./rst.sh exp1 full
+X_POWER_PILOT=1 ./rst.sh exp1 full
+./rst.sh exp1 full
 ```
 
-This calibration-only route writes to `results/exp1_calibration_full/` and does
-not select or compare either strategy.
+The first two stages write to `results/exp1_calibration_full/` and
+`results/exp1_power_pilot_full/`. Calibration does not select or compare either
+strategy. The power pilot uses a seed namespace disjoint from confirmation and
+cannot produce a confirmatory claim.
 
 The RNN device is selected automatically in the order CUDA, MPS, CPU. Override
 it only when needed:
 
 ```bash
 DEVICE=cpu ./rst.sh exp1 smoke
-DEVICE=cuda ./rst.sh exp1 full
 ```
 
 On macOS, one command can keep the machine awake through generation and
@@ -116,6 +121,12 @@ Standalone entry points:
 python -m rstlib.analysis.manuscript_figures     # schematic manuscript figures
 python -m diagnostics.fisher_scaling.run         # Fisher-scaling bracket check
 python -m diagnostics.reanalyze_calibration ...  # re-derive calibration verdicts
+```
+
+To render the disjoint power-pilot artifacts after that run:
+
+```bash
+X_POWER_PILOT=1 ./plot_all.sh exp1 full
 ```
 
 ## Tests

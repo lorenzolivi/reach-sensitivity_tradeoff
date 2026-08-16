@@ -1,8 +1,8 @@
-# Data generation (run.py) -- analytic runs are standard library only.
+# Data generation uses NumPy; RNN modalities additionally require PyTorch.
 #
 # Analysis + plotting (plot.py / plot_all.sh) requires:
 matplotlib>=3.7
-numpy>=1.24          # also used by rstlib.io_utils.save_arrays for compressed .npz output
+numpy>=1.24          # also used by rstlib.core.io_utils.save_arrays for compressed .npz output
 torch>=2.0           # required for RNN modalities
 #
 # Full / DGX endpoint diagnostics may add pinned versions of:

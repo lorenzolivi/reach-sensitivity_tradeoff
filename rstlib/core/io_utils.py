@@ -20,6 +20,29 @@ from pathlib import Path
 from typing import Iterable, Mapping, Any
 
 
+def experiment_run_name(
+    experiment: str,
+    profile: str,
+    *,
+    calibration_only: bool = False,
+    power_pilot: bool = False,
+) -> str:
+    """Return the artifact-directory name for one declared run role."""
+    experiment = str(experiment)
+    profile = str(profile)
+    if calibration_only and power_pilot:
+        raise ValueError("calibration-only and power-pilot modes are mutually exclusive")
+    if (calibration_only or power_pilot) and experiment != "exp1":
+        raise ValueError("special run roles are defined only for Experiment 1")
+    if power_pilot and profile != "full":
+        raise ValueError("the Experiment 1 power pilot requires the full profile")
+    if calibration_only:
+        return f"exp1_calibration_{profile}"
+    if power_pilot:
+        return f"exp1_power_pilot_{profile}"
+    return f"{experiment}_{profile}"
+
+
 def ensure_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
 

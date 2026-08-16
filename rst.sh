@@ -46,6 +46,7 @@ Optional headline overrides:
     X_COMMAND_SETTLE     AdamW settle updates after each command action
     X_COMMAND_MEASURE    AdamW updates in each pooled command measurement
     X_CALIBRATION_ONLY   set to 1 for a strategy-blind Exp1 calibration run
+    X_POWER_PILOT        set to 1 for the disjoint full-profile Exp1 power pilot
     R_HIDDEN R_NUM_BETA R_SEQ R_BASE_STEPS R_HORIZON_STEPS R_NUM_LAGS
     R_N1 R_N2 R_TASK     Experiment 2 controls
     E_NUM_KNOB E_KNOB E_HIDDEN
@@ -79,6 +80,28 @@ X_BLOCK_STEPS="${X_BLOCK_STEPS:-}"
 X_COMMAND_SETTLE="${X_COMMAND_SETTLE:-}"
 X_COMMAND_MEASURE="${X_COMMAND_MEASURE:-}"
 X_CALIBRATION_ONLY="${X_CALIBRATION_ONLY:-0}"
+X_POWER_PILOT="${X_POWER_PILOT:-0}"
+
+case "$X_CALIBRATION_ONLY" in
+    0|1) ;;
+    *) echo "Error: X_CALIBRATION_ONLY must be 0 or 1." >&2; exit 2 ;;
+esac
+case "$X_POWER_PILOT" in
+    0|1) ;;
+    *) echo "Error: X_POWER_PILOT must be 0 or 1." >&2; exit 2 ;;
+esac
+if [[ "$X_CALIBRATION_ONLY" == "1" && "$X_POWER_PILOT" == "1" ]]; then
+    echo "Error: X_CALIBRATION_ONLY and X_POWER_PILOT are mutually exclusive." >&2
+    exit 2
+fi
+if [[ ( "$X_CALIBRATION_ONLY" == "1" || "$X_POWER_PILOT" == "1" ) && "$COMMAND" != "exp1" ]]; then
+    echo "Error: Experiment 1 special run modes require the 'exp1' command." >&2
+    exit 2
+fi
+if [[ "$X_POWER_PILOT" == "1" && "$PROFILE" != "full" ]]; then
+    echo "Error: X_POWER_PILOT requires the full profile." >&2
+    exit 2
+fi
 
 if [[ "$PROFILE" == "smoke" ]]; then
     T_HIDDEN="${T_HIDDEN:-64}";       T_NUM_BETA="${T_NUM_BETA:-7}"
@@ -116,9 +139,17 @@ theory_overrides() {
 exp1_overrides() {
     if [[ "$X_CALIBRATION_ONLY" == "1" ]]; then
         S "exp1.calibration_only=true"
+        S "exp1.power_pilot=false"
         S "exp1.confirmatory=false"
         S "exp1.disturbance_calibration_mode=calibrate"
         S "exp1.command_cadence_calibration_mode=calibrate"
+    fi
+    if [[ "$X_POWER_PILOT" == "1" ]]; then
+        S "exp1.calibration_only=false"
+        S "exp1.power_pilot=true"
+        S "exp1.confirmatory=false"
+        S "exp1.disturbance_calibration_mode=frozen"
+        S "exp1.command_cadence_calibration_mode=frozen"
     fi
     [[ -n "$DEVICE" ]] && S "exp1.rnn_device=$DEVICE"
     [[ -n "$X_HIDDEN" ]] && S "exp1.rnn_hidden_size=$X_HIDDEN"
@@ -162,8 +193,13 @@ run_one() {
     echo "------------------------------------------------------------"
     echo "rst: $exp / $modality / $PROFILE"
     echo "------------------------------------------------------------"
-    "$PY" "$SCRIPT_DIR/run.py" --experiment "$exp" --modality "$modality" \
-        --profile "$PROFILE" --output-root "$RESULTS_DIR" "${overrides[@]}"
+    if (( ${#overrides[@]} )); then
+        "$PY" "$SCRIPT_DIR/run.py" --experiment "$exp" --modality "$modality" \
+            --profile "$PROFILE" --output-root "$RESULTS_DIR" "${overrides[@]}"
+    else
+        "$PY" "$SCRIPT_DIR/run.py" --experiment "$exp" --modality "$modality" \
+            --profile "$PROFILE" --output-root "$RESULTS_DIR"
+    fi
 }
 
 run_exp1() { run_one exp1 theory exp1_overrides; run_one exp1 rnn exp1_overrides; }
@@ -191,8 +227,14 @@ else
         dispatch
         exit 0
     fi
-    LOG="$RESULTS_DIR/rst_${COMMAND}_${PROFILE}.log"
-    PIDF="$RESULTS_DIR/rst_${COMMAND}_${PROFILE}.pid"
+    RUN_LABEL="$COMMAND"
+    if [[ "$COMMAND" == "exp1" && "$X_CALIBRATION_ONLY" == "1" ]]; then
+        RUN_LABEL="exp1_calibration"
+    elif [[ "$COMMAND" == "exp1" && "$X_POWER_PILOT" == "1" ]]; then
+        RUN_LABEL="exp1_power_pilot"
+    fi
+    LOG="$RESULTS_DIR/rst_${RUN_LABEL}_${PROFILE}.log"
+    PIDF="$RESULTS_DIR/rst_${RUN_LABEL}_${PROFILE}.pid"
     if [[ -f "$PIDF" ]] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
         echo "A ${COMMAND}/${PROFILE} run is already in progress (PID $(cat "$PIDF"))." >&2
         exit 1

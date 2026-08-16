@@ -28,16 +28,16 @@ _CACHE_ROOT = Path(tempfile.gettempdir()) / "reach_sensitivity_figure_cache"
 os.environ.setdefault("MPLCONFIGDIR", str(_CACHE_ROOT / "matplotlib"))
 os.environ.setdefault("XDG_CACHE_HOME", str(_CACHE_ROOT / "xdg"))
 
-import matplotlib
+import matplotlib  # noqa: E402
 
 matplotlib.use("Agg")
 
-import matplotlib.pyplot as plt
-import numpy as np
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 
 
-ROOT = Path(__file__).resolve().parent
-DEFAULT_OUTDIR = ROOT / "latex" / "figures"
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_OUTDIR = REPOSITORY_ROOT / "latex" / "figures"
 
 
 COLORS = {

@@ -117,6 +117,8 @@ their conjunction. Per-strategy placement-error distributions are reported as
 mechanistic outcomes on the fixed denominator. The development smoke uses
 `epsilon_place = 0.02`; the freeze review ratifies the publication value as a
 decision, not a default, and may set it equal to `epsilon_KL` only explicitly.
+The numerical floor-incidence threshold is a separate frozen validity rule; it
+cannot be changed after the publication-profile pilot has been inspected.
 
 A baseline law whose snapshot estimates pin at the numerical beta floor beyond
 a registered fraction is flagged `law_floor_censored` and is not treated as an
@@ -304,18 +306,30 @@ and makes branch stationarity and estimator resolution binding for cadence
 eligibility. The reduced smoke architecture is deliberately unchanged. No
 confirmatory run was performed under protocol 8.
 
+A pre-freeze implementation audit of protocol 9 added an explicit
+publication-profile power-pilot role, a separate artifact directory, and a
+fixed seed namespace disjoint from confirmation. It also made the reviewed
+calibration-schedule state a distinct gate from the final preregistration
+freeze. These are workflow safeguards: the estimand, four-way IUT, margins, and
+scientific thresholds are unchanged, so the protocol version remains 9. No
+publication-profile pilot or confirmatory run preceded this correction.
+
 ## Pending Freeze
 
 | Quantity | Canonical | DiagGate + AdamW |
 |---|---:|---:|
 | `epsilon_KL` | PENDING (`0.01` proposed) | PENDING (`0.01` proposed) |
+| `epsilon_place` | N/A | PENDING (`0.02` proposed) |
+| Maximum law-floor incidence | N/A | PENDING (`0.25` proposed) |
 | Passive-noise scale / native cadence | PENDING | PENDING |
+| Publication calibration schedule reviewed | PENDING | PENDING |
 | Command settle / measurement cadence | analytic / N/A | PENDING |
 | Command phase dwell / cycles / horizon | PENDING | PENDING |
 | Blind-reference log displacement / phase-feasibility proof | N/A | PENDING |
 | Registered route sign / cadence thresholds | N/A | PENDING |
 | Actuator bounds / log margin | N/A | PENDING |
 | Independent evaluation seed pairs | PENDING | PENDING |
+| Pilot / confirmation seed namespaces | FIXED (`+100000000` / base) | FIXED (`+100000000` / base) |
 | Task margins (`delta_task`, `delta_ret`) | PENDING | PENDING |
 | Command beta interval / midpoint rule | N/A | PENDING (`[0.05, 0.95]` proposed) |
 | Evaluation-reliability floor | N/A | PENDING (`0.90` proposed) |
@@ -327,9 +341,23 @@ The publication-profile calibration-only run computes no strategy comparison:
 X_CALIBRATION_ONLY=1 ./rst.sh exp1 full
 ```
 
-Power is not inferred from the reduced smoke. After publication-profile
-calibration, a disjoint publication-profile development pilot may estimate the
-covariance of the four confirmatory contrasts. The frozen seed count is the
+After the reviewed calibration values have been entered in `rstlib/profiles.py`
+and `calibration_schedule_frozen` has been set to `True`, the named
+nonconfirmatory pilot is:
+
+```bash
+X_POWER_PILOT=1 ./rst.sh exp1 full
+```
+
+It writes to `results/exp1_power_pilot_full/`, sets `confirmatory = false`, and
+adds the fixed `power_pilot_seed_offset = 100000000` to every stochastic seed
+root. The later confirmatory run uses the unshifted registered roots, so pilot
+observations cannot reappear in confirmatory inference. Calibration-only and
+power-pilot modes are mutually exclusive.
+
+Power is not inferred from the reduced smoke. The disjoint publication-profile
+development pilot estimates the covariance of the four confirmatory contrasts.
+The frozen seed count is the
 larger of 24 and a 20% inflation of that estimated requirement rounded up to a
 multiple of four. Reviewed values must replace every pending entry and be
 committed before `preregistration_frozen` is set to `True` in

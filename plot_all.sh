@@ -28,6 +28,12 @@ mkdir -p "$MPLCONFIGDIR"
 
 COMMAND="${1:-}"
 PROFILE="${2:-${PROFILE:-smoke}}"
+X_POWER_PILOT="${X_POWER_PILOT:-0}"
+
+case "$X_POWER_PILOT" in
+    0|1) ;;
+    *) echo "Error: X_POWER_PILOT must be 0 or 1." >&2; exit 2 ;;
+esac
 
 usage() {
     cat <<'EOF'
@@ -42,6 +48,7 @@ Usage:
     ./plot_all.sh --help                  show this help
 
 Figures are >=400 dpi (600 dpi for complex figures). Set DPI to force one value.
+Set X_POWER_PILOT=1 with 'exp1 full' to render the disjoint power-pilot run.
 EOF
     exit 0
 }
@@ -57,14 +64,23 @@ case "$PROFILE" in
     *) echo "Error: profile must be smoke or full, got '$PROFILE'." >&2; exit 2 ;;
 esac
 
+if [[ "$X_POWER_PILOT" == "1" && ( "$COMMAND" != "exp1" || "$PROFILE" != "full" ) ]]; then
+    echo "Error: X_POWER_PILOT plotting requires 'exp1 full'." >&2
+    exit 2
+fi
+
 plot_one() {
     local exp="$1" modality="$2"
+    local run_role="standard"
+    [[ "$X_POWER_PILOT" == "1" ]] && run_role="power_pilot"
     if [[ -n "${DPI:-}" ]]; then
         "$PY" "$SCRIPT_DIR/plot.py" --experiment "$exp" --modality "$modality" \
-            --profile "$PROFILE" --results-root "$RESULTS_DIR" --dpi "$DPI"
+            --profile "$PROFILE" --results-root "$RESULTS_DIR" \
+            --run-role "$run_role" --dpi "$DPI"
     else
         "$PY" "$SCRIPT_DIR/plot.py" --experiment "$exp" --modality "$modality" \
-            --profile "$PROFILE" --results-root "$RESULTS_DIR"
+            --profile "$PROFILE" --results-root "$RESULTS_DIR" \
+            --run-role "$run_role"
     fi
 }
 

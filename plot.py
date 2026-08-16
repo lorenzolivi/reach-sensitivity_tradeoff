@@ -13,6 +13,8 @@ import argparse
 import importlib
 from pathlib import Path
 
+from rstlib.core.io_utils import experiment_run_name
+
 
 # (experiment, modality) -> plot module (None = nothing to plot for that cell).
 PLOTTERS = {
@@ -33,6 +35,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--modality", default="theory", choices=("theory", "rnn"))
     p.add_argument("--profile", default="smoke", choices=("smoke", "full"))
     p.add_argument("--results-root", default="results")
+    p.add_argument(
+        "--run-role",
+        default="standard",
+        choices=("standard", "power_pilot"),
+        help="Select the standard artifacts or the disjoint Exp1 power pilot.",
+    )
     p.add_argument("--dpi", type=int, default=None, help="Override DPI (default 400/600).")
     return p.parse_args()
 
@@ -40,7 +48,15 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     key = (args.experiment, args.modality)
-    run_dir = Path(args.results_root) / f"{args.experiment}_{args.profile}" / args.modality
+    try:
+        run_name = experiment_run_name(
+            args.experiment,
+            args.profile,
+            power_pilot=args.run_role == "power_pilot",
+        )
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    run_dir = Path(args.results_root) / run_name / args.modality
 
     if key not in PLOTTERS:
         print(f"[skip] no plotter for {args.experiment}/{args.modality}")

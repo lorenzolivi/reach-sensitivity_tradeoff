@@ -1,7 +1,7 @@
 """Shared plotting utilities for the analysis stage.
 
 Reads-only: helpers to load CSV/JSON artifacts and save high-resolution PNGs.
-Colors match generate_pareto_figures.py for consistency with the manuscript.
+Colors match manuscript_figures.py for consistency with the manuscript.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ _CACHE = Path(tempfile.gettempdir()) / "rsb_analysis_cache"
 (_CACHE / "mpl").mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("MPLCONFIGDIR", str(_CACHE / "mpl"))
 
-import matplotlib
+import matplotlib  # noqa: E402
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
