@@ -17,6 +17,7 @@ from rstlib.experiments.robustness import (
 from rstlib.experiments.robustness_rnn import (
     _command_measurement_resolution,
     _measurement_offsets,
+    _spectrum_archive_counts,
     resolved_config as resolved_rnn_config,
     run as run_rnn,
 )
@@ -870,6 +871,35 @@ class RunRoleTests(unittest.TestCase):
                 run_canonical(config, Path(temporary))
             with self.assertRaisesRegex(ValueError, "freeze blocks recalibration"):
                 run_rnn(config, Path(temporary))
+
+
+class SpectrumArchiveContractTests(unittest.TestCase):
+    def test_gate_blocked_run_is_consistent_without_block_spectra(self):
+        counts = _spectrum_archive_counts(
+            {"baseline/fisher/seed1": np.array([1.0, 2.0])},
+            [],
+        )
+        self.assertEqual(counts["n_archived_baseline_laws"], 1)
+        self.assertEqual(counts["n_archived_block_spectra"], 0)
+        self.assertEqual(counts["n_expected_block_spectra"], 0)
+        self.assertTrue(counts["archive_consistent"])
+
+    def test_precommand_rows_do_not_expect_separate_block_spectra(self):
+        archive = {
+            "baseline/fisher/seed1": np.array([1.0]),
+            "fisher/command/on/seed1/traj0/block0001": np.array([1.1]),
+            "fisher/command/on/seed1/traj0/block0002": np.array([1.2]),
+        }
+        trajectories = [{"block": 0}, {"block": 1}, {"block": 2}]
+        counts = _spectrum_archive_counts(archive, trajectories)
+        self.assertEqual(counts["n_archived_block_spectra"], 2)
+        self.assertEqual(counts["n_expected_block_spectra"], 2)
+        self.assertTrue(counts["archive_consistent"])
+
+        archive.pop("fisher/command/on/seed1/traj0/block0002")
+        self.assertFalse(
+            _spectrum_archive_counts(archive, trajectories)["archive_consistent"]
+        )
 
 
 class CanonicalPipelineTests(unittest.TestCase):

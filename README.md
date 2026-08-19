@@ -115,6 +115,17 @@ correctness checks of the code that run on every change; diagnostics are
 scientific checks of specific modelling assumptions that produce artifacts of
 their own.
 
+### Adding Or Changing A Figure
+
+Repository figures are generated only from persisted artifacts. When the
+required measurements are already archived, add a module under
+`rstlib/analysis/` whose `plot(run_dir, output_dir, dpi)` reads only those
+artifact files, then register it in `plot.py` or expose a `main()`.
+`rstlib/analysis/plot_spectra_overlay.py` is a worked example over the raw
+spectra archived by resolved comparison runs (calibration-only and
+gate-blocked runs have no trajectory-block spectra). The architecture tests
+fail any figure module that imports experiment code.
+
 Standalone entry points:
 
 ```bash

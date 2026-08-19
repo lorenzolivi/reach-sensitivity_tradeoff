@@ -2121,6 +2121,27 @@ def _calibrate_rnn_command_cadence(
     return summary, rows, path_rows, baseline_rows
 
 
+def _spectrum_archive_counts(
+    spectra_store: Mapping[str, np.ndarray],
+    trajectories: Sequence[Mapping],
+) -> dict:
+    """Summarize the non-gating raw-spectrum archive invariant."""
+    archived_baselines = sum(
+        key.startswith("baseline/") for key in spectra_store
+    )
+    archived_blocks = len(spectra_store) - archived_baselines
+    expected_blocks = sum(
+        int(row.get("block", 0) or 0) > 0 for row in trajectories
+    )
+    return {
+        "n_archived_spectra": int(len(spectra_store)),
+        "n_archived_block_spectra": int(archived_blocks),
+        "n_expected_block_spectra": int(expected_blocks),
+        "n_archived_baseline_laws": int(archived_baselines),
+        "archive_consistent": bool(archived_blocks == expected_blocks),
+    }
+
+
 def _simulate_rnn_trial(
     *, strategy: str, selection: Mapping, baseline: Mapping, cfg: Mapping,
     device, condition: str, seed: int, trajectory: int, nominal_score: float,
@@ -3402,10 +3423,13 @@ def run(config: Mapping, output_dir: Path) -> dict:
             ),
             "analysis_and_figures": (
                 "derived exclusively by the plotting process from persisted "
-                "artifacts; changing a figure never requires rerunning the "
-                "experiment"
+                "artifacts; figures supported by archived measurements do not "
+                "require rerunning the experiment"
             ),
-            "n_archived_spectra": int(len(spectra_store)),
+            # Recorded, never gating. Block zero is the precommand state and
+            # reuses the archived evaluation baseline; each later timeline row
+            # must have its own trajectory-block spectrum.
+            **_spectrum_archive_counts(spectra_store, trajectories),
         },
         "maintenance_region": {
             "definition": (
