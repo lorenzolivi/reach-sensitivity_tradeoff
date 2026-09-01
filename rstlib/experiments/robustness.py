@@ -969,7 +969,7 @@ def run(config: Mapping, output_dir: Path) -> dict:
         raise ValueError(
             "Experiment 1 full is blocked until the disturbance schedule and "
             "evaluation seed count are independently reviewed, recorded in "
-            "PREREGISTRATION.md, and preregistration_frozen is set to true"
+            "the manuscript protocol, and preregistration_frozen is set to true"
         )
     output_dir = Path(output_dir)
     control_template = dict(config["control"])

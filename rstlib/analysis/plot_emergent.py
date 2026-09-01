@@ -1,7 +1,7 @@
 """Emergent-RNN figure.
 
-Left  : reach--Fisher front, log R_N = log Hat_H_N vs log S_F = beta_hat^gamma,
-        with the measured slope and the theory target -1/gamma.
+Left  : diagnostic analytic projection, log R_N = log Hat_H_N versus
+        log S_F,ref = gamma log beta_hat. This is not an empirical Fisher axis.
 Right : learnability horizon log Hat_H_N vs 1/beta_hat, with the predicted slope
         (log N)/kappa_alpha; points coloured by the effective-rank guard so a
         rank-collapsed operating point is visible rather than silently trusted.
@@ -60,9 +60,13 @@ def plot(results_dir: Path, fig_dir: Path, dpi: int | None = None) -> list[Path]
         ax.plot(xe, ye, color=COLORS["boundary"], lw=1.8, ls="--",
                 label=f"theory $-1/\\gamma$ = {expected:.3f}")
     ax.set_xscale("log"); ax.set_yscale("log")
-    ax.set_xlabel(r"Fisher stability $\mathcal{S}_{\mathrm{F}}=\hat\beta^{\gamma}$ (log)")
+    ax.set_xlabel(r"analytic reference $\mathcal{S}_{\mathrm{F,ref}}=\hat\beta^{\gamma}$ (log)")
     ax.set_ylabel(r"learnability horizon $\hat H_N$ (log)")
-    ax.set_title("Emergent reach--Fisher front", loc="left", fontsize=11, weight="bold")
+    ax.set_title("Emergent reach with analytic Fisher reference", loc="left", fontsize=11, weight="bold")
+    ax.text(
+        0.03, 0.04, "diagnostic only; Fisher is not estimated in this complement",
+        transform=ax.transAxes, fontsize=7.5, color=COLORS["boundary"],
+    )
     style_axes(ax)
     handles, labels = ax.get_legend_handles_labels()
     if handles:

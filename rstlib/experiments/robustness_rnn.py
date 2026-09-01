@@ -167,7 +167,7 @@ def _rnn_cfg(config: Mapping) -> dict:
         # Law-placement tolerance: maximum symmetric KL between a realized
         # evaluation baseline law and its strategy's selected law. Distinct
         # from the maintenance tolerance epsilon_kl by design; the freeze
-        # review ratifies both values independently (PREREGISTRATION.md).
+        # review ratifies both values independently in the manuscript protocol.
         "epsilon_place": float(exp.get("epsilon_place", 0.02)),
         # Floor-censoring: a baseline law whose snapshot estimates pin at the
         # numerical beta floor beyond this fraction is flagged as censored
@@ -2608,7 +2608,7 @@ def run(config: Mapping, output_dir: Path) -> dict:
         raise ValueError(
             "Experiment 1 full is blocked until the disturbance and command "
             "cadences plus the evaluation seed count are independently reviewed, "
-            "recorded in PREREGISTRATION.md, and preregistration_frozen is true"
+            "recorded in the manuscript protocol, and preregistration_frozen is true"
         )
     output_dir = Path(output_dir)
     torch = _torch()

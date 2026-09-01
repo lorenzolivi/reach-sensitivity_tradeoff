@@ -32,6 +32,9 @@ diagnostics/output*/
 # LaTeX / Overleaf-managed paper sources
 latex/
 
+# Temporary local experimental protocol draft
+PREREGISTRATION.md
+
 # Editor
 *.swp
 *.swo

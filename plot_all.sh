@@ -41,8 +41,8 @@ plot_all.sh - plotting / analysis launcher for the Reach--Sensitivity Trade-off
 
 Usage:
     ./plot_all.sh exp1     [smoke|full]   Fisher-only versus RSB command comparison
-    ./plot_all.sh exp2     [smoke|full]   reach--Fisher front (theory + controlled-injection rnn)
-    ./plot_all.sh exp3     [smoke|full]   endpoint reductions (theory)
+    ./plot_all.sh exp2     [smoke|full]   unified navigation + boundary reductions
+    ./plot_all.sh exp3     [smoke|full]   analytic endpoint companion
     ./plot_all.sh emergent [smoke|full]   free-gate complement figure (rnn)
     ./plot_all.sh all      [smoke|full]   render every available figure
     ./plot_all.sh --help                  show this help

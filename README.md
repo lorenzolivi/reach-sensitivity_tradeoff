@@ -9,8 +9,8 @@ Preprint: forthcoming.
 
 This repository studies gated recurrent systems whose effective time-scale
 spectra emerge from coupled network and AdamW dynamics. The empirical campaign
-tests robust operating-band selection, controlled navigation of the reduced
-reach-Fisher front, and its endpoint reductions. Trained-network experiments
+tests robust operating-band selection and, in one unified controlled campaign,
+Pareto navigation plus the Fisher and Lyapunov boundary reductions. Trained-network experiments
 use the manuscript's input- and state-dependent multi-gate DiagGate RNN.
 
 ## Install
@@ -37,8 +37,8 @@ The experiment names are:
 
 ```text
 exp1       Fisher-only versus RSB passive-response and active-command comparison
-exp2       controlled navigation of the reduced front
-exp3       endpoint reductions
+exp2       controlled navigation plus empirical Fisher/Lyapunov reductions
+exp3       analytic endpoint companion
 emergent   free-gate ecological complement
 all        all available experiments
 ```
@@ -48,8 +48,8 @@ the full artifact path at reduced scale. Full runs use the publication profile
 and launch in the background. Experiment 1 uses three publication-profile
 stages: strategy-blind calibration, a disjoint power pilot, and the frozen
 confirmatory run. The latter two remain blocked until their preceding review is
-recorded in [`PREREGISTRATION.md`](PREREGISTRATION.md) and the corresponding
-freeze flag in `rstlib/profiles.py` is set.
+incorporated into the manuscript protocol and the corresponding freeze flag in
+`rstlib/profiles.py` is set.
 
 ```bash
 X_CALIBRATION_ONLY=1 ./rst.sh exp1 full

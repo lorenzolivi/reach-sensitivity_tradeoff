@@ -12,13 +12,12 @@ An Experiment 1 calibration-only run instead writes
 A disjoint publication-profile power pilot writes
 ``results/exp1_power_pilot_full/<modality>/``.
 
-The three experiments map one-to-one to the manuscript's three results:
+The empirical campaign has two experiments:
   exp1 : task-preserving command authority of RSB selection versus
          Fisher-critical selection, first canonically and then in DiagGate + AdamW.
-  exp2 : the navigable Pareto front (moving along beta on the 2D reach--Fisher
-         projection P_{R,S}, slope -1/gamma).
-  exp3 : the endpoint reductions (uncapped scalar Fisher response at beta->0;
-         Lyapunov marginality under the stated closure at beta->1).
+  exp2 : controlled Pareto navigation plus separately gated Fisher and Lyapunov
+         boundary reductions on one shared bank of trained DiagGate networks.
+The legacy exp3 command is retained only for the analytic endpoint companion.
 The free-gate ``emergent`` complement is also available.
 """
 
@@ -33,14 +32,13 @@ from rstlib.core.io_utils import experiment_run_name, ensure_dir, write_json
 from rstlib.profiles import apply_override, load_profile
 
 
-# (experiment, modality) -> "module:run_callable" (None = not yet implemented).
+# (experiment, modality) -> "module:run_callable".
 DISPATCH = {
     ("exp1", "theory"): "rstlib.experiments.robustness",       # canonical prescription comparison
     ("exp1", "rnn"): "rstlib.experiments.robustness_rnn",      # DiagGate + AdamW comparison
     ("exp2", "theory"): "rstlib.experiments.front_theory",     # analytic reach--Fisher front
-    ("exp2", "rnn"): "rstlib.experiments.controlled",          # controlled-injection front placement
-    ("exp3", "theory"): "rstlib.experiments.endpoints_theory", # analytic endpoint reductions
-    ("exp3", "rnn"): None,                          # Fisher-response + Lyapunov estimators (planned)
+    ("exp2", "rnn"): "rstlib.experiments.controlled",          # navigation + empirical endpoint reductions
+    ("exp3", "theory"): "rstlib.experiments.endpoints_theory", # analytic endpoint companion
     ("emergent", "rnn"): "rstlib.experiments.emergent",        # free-gate ecological complement
 }
 

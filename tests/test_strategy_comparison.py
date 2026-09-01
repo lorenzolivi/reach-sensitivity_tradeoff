@@ -1056,9 +1056,9 @@ class CanonicalPipelineTests(unittest.TestCase):
     def test_confirmatory_run_is_blocked_until_preregistration_is_frozen(self):
         config = load_profile("full")
         with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(ValueError, "PREREGISTRATION.md"):
+            with self.assertRaisesRegex(ValueError, "manuscript protocol"):
                 run_canonical(config, Path(temporary))
-            with self.assertRaisesRegex(ValueError, "PREREGISTRATION.md"):
+            with self.assertRaisesRegex(ValueError, "manuscript protocol"):
                 run_rnn(config, Path(temporary))
 
 

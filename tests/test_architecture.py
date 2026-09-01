@@ -164,6 +164,15 @@ class TwoProcessContractTests(unittest.TestCase):
         dispatched = [value for value in DISPATCH.values() if value is not None]
         self.assertFalse(any(".quarantine." in value for value in dispatched))
 
+    def test_unified_exp2_has_no_retired_rnn_slot_or_algebraic_fisher_axis(self) -> None:
+        from run import DISPATCH
+
+        self.assertNotIn(("exp3", "rnn"), DISPATCH)
+        source = (RSTLIB / "experiments" / "controlled.py").read_text()
+        self.assertNotIn("fisher_information=float(beta_hat **", source)
+        self.assertNotIn("fisher_stability=float(beta_hat **", source)
+        self.assertIn("_assign_scalar_fisher(points, cfg)", source)
+
     def test_manuscript_figures_default_to_repository_latex_tree(self) -> None:
         from rstlib.analysis.manuscript_figures import DEFAULT_OUTDIR
 

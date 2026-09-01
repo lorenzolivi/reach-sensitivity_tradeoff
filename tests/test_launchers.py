@@ -102,7 +102,7 @@ class LauncherContractTests(unittest.TestCase):
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("full profile", completed.stderr)
 
-    def test_exp1_freeze_does_not_block_other_full_experiments(self) -> None:
+    def test_exp1_freeze_does_not_block_analytic_companion(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             output_root = Path(temporary) / "results"
             completed = subprocess.run(
@@ -110,7 +110,7 @@ class LauncherContractTests(unittest.TestCase):
                     sys.executable,
                     str(ROOT / "run.py"),
                     "--experiment", "exp3",
-                    "--modality", "rnn",
+                    "--modality", "theory",
                     "--profile", "full",
                     "--output-root", str(output_root),
                 ],
@@ -119,9 +119,30 @@ class LauncherContractTests(unittest.TestCase):
                 capture_output=True,
                 check=False,
             )
-            marker = output_root / "exp3_full" / "rnn" / "NOT_IMPLEMENTED.json"
-            self.assertTrue(marker.is_file())
+            summary = output_root / "exp3_full" / "theory" / "summary.json"
+            self.assertTrue(summary.is_file())
         self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_retired_exp3_rnn_slot_is_rejected_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output_root = Path(temporary) / "results"
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "run.py"),
+                    "--experiment", "exp3",
+                    "--modality", "rnn",
+                    "--profile", "smoke",
+                    "--output-root", str(output_root),
+                ],
+                cwd=ROOT,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertFalse((output_root / "exp3_smoke").exists())
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("Unsupported exp3/rnn", completed.stderr)
 
 
 if __name__ == "__main__":

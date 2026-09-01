@@ -979,6 +979,8 @@ def run(config: dict, output_dir: Path) -> dict:
     rows = [{
         "knob_value": p.knob_value, "beta_hat": p.beta_hat, "beta_hat_gate": p.beta_hat_gate,
         "fisher_stability": p.fisher_stability, "fisher_information": p.fisher_information,
+        "fisher_stability_reference": p.fisher_stability,
+        "fisher_information_reference": p.fisher_information,
         "lambda_ratio": p.lambda_ratio, "effective_rank": p.effective_rank,
         "horizon_h_n": p.horizon_h_n, "log_horizon": p.log_horizon,
         "base_final_loss": p.base_final_loss,
@@ -1038,6 +1040,9 @@ def run(config: dict, output_dir: Path) -> dict:
         "logN_horizon_slopes": logN_rows,
         "reach_fisher_front_slope": front_slope,
         "predicted_reach_fisher_front_slope": -1.0 / gamma,
+        "reach_fisher_front_status": (
+            "diagnostic analytic beta-scaling projection; not an empirical Fisher estimate"
+        ),
         "gamma_kl_across_emergent_spectra": gamma_kl if gamma_kl_valid else None,
         "gamma_kl_raw": gamma_kl,
         "gamma_kl_status": (
@@ -1052,7 +1057,9 @@ def run(config: dict, output_dir: Path) -> dict:
         "note": (
             "beta EMERGES from training (free gates, no spectral anchor). The horizon "
             "is the end-to-end trainability sample-complexity Hat_H_N, not a frozen "
-            "decoder or autocorrelation proxy. Slope/endpoints are computed only from "
+            "decoder or autocorrelation proxy. The beta^gamma Fisher coordinate is an "
+            "analytic reference only; empirical Fisher claims belong to Experiment 2. "
+            "Slope/endpoints are computed only from "
             "valid_front_point rows; out-of-domain smoke points are diagnostics, not "
             "evidence."
         ),

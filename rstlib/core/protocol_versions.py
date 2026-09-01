@@ -2,8 +2,8 @@
 
 Single source of truth, homed in core so the analysis process can stamp
 figures with the protocol version without importing experiment drivers.
-Values are preregistration-relevant: bump only with a PREREGISTRATION.md
-update.
+Values are preregistration-relevant: bump only with a reviewed manuscript
+protocol change.
 """
 
 STATIONARITY_CALIBRATION_PROTOCOL_VERSION = 4

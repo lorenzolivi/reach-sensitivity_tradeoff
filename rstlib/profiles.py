@@ -191,9 +191,11 @@ SMOKE: dict[str, Any] = {
         "rnn_device": "auto",
         "rnn_num_threads": 1,
     },
-    # Experiment 2 (rnn): controlled injections on realistic AdamW/GELR dynamics.
+    # Experiment 2 (rnn): unified navigation and boundary-reduction campaign.
     "controlled": {
-        "beta_min": 0.30, "beta_max": 0.90, "num_beta": 4,
+        "beta_min": 0.30, "beta_max": 0.90, "num_beta": 5,
+        "endpoint_beta_targets": [0.90, 1.00, 1.10],
+        "front_beta_upper": 0.98, "num_replicas": 1,
         "hidden_size": 48, "input_dim": 4, "sequence_length": 64, "base_delay": 5,
         "task_type": "kernel_memory",
         "base_train_steps": 200, "horizon_train_steps": 120,
@@ -207,8 +209,31 @@ SMOKE: dict[str, Any] = {
         "lag_min": 2, "lag_max": 24, "num_lags": 5,
         "sample_budget_n": 24, "sample_budget_n2": 48, "horizon_threshold": 0.5,
         "tau_min": 1.0, "tau_max": 200.0, "tail_fraction": 0.30,
-        "controlled_gamma": 2.0, "alpha_jump": 1.5,
+        "reference_gamma": 2.0, "alpha_jump": 1.5,
         "stationary_window": 3, "stationary_rel_tol": 0.08,
+        "scalar_fisher_min_scales": 3, "scalar_fisher_max_neighbors": 4,
+        "scalar_fisher_max_delta_beta": 0.55,
+        "scalar_fisher_positive_control_samples": 1024,
+        "scalar_fisher_positive_control_repetitions": 2,
+        "fim_num_targets": 2, "fim_radii": [0.5, 1.0],
+        "lyapunov_trajectories": 3, "lyapunov_steps": 512,
+        "lyapunov_washout": 64, "lyapunov_convergence_stride": 32,
+        # Developmental smoke requirements exercise all four classification
+        # paths; they carry no scientific status and are not transferred.
+        "navigation_requirements": [
+            {"name": "comfortable", "class": "comfortably_feasible",
+             "minimum_reach": 1.10, "minimum_fisher_stability": 0.25,
+             "expected_feasible": True},
+            {"name": "near", "class": "near_envelope",
+             "minimum_reach": 1.60, "minimum_fisher_stability": 0.40,
+             "expected_feasible": True},
+            {"name": "outside", "class": "envelope_infeasible",
+             "minimum_reach": 3.20, "minimum_fisher_stability": 2.00,
+             "expected_feasible": False},
+        ],
+        "navigation_requirements_frozen": False,
+        "inference_confidence": 0.90, "inference_bootstrap": 300,
+        "confirmatory": False, "preregistration_frozen": False,
         "device": "auto", "num_threads": 1,
     },
     # Experiment 1 (rnn): online-control decoupling, placement, and maintenance.
@@ -390,7 +415,7 @@ FULL: dict[str, Any] = {
         # its accepted schedules have replaced the provisional values below.
         "calibration_schedule_frozen": False,
         # Deliberately blocked until publication-profile calibration is
-        # independently reviewed and frozen in PREREGISTRATION.md.
+        # independently reviewed and frozen in the manuscript protocol.
         "preregistration_frozen": False,
         "disturbance_calibration_mode": "frozen",
         "command_cadence_calibration_mode": "frozen",
@@ -406,7 +431,7 @@ FULL: dict[str, Any] = {
         "task_delay_candidates": [32, 64, 96, 128],
         "epsilon_kl": 0.01,
         # epsilon_place: publication value to be ratified at the freeze
-        # review (PREREGISTRATION.md); until then the development default
+        # review in the manuscript protocol; until then the development default
         # applies and the full profile remains blocked.
         "epsilon_place": 0.02,
         "maximum_law_floor_fraction": 0.25,
@@ -553,6 +578,8 @@ FULL: dict[str, Any] = {
     },
     "controlled": {
         "beta_min": 0.20, "beta_max": 0.95, "num_beta": 12,
+        "endpoint_beta_targets": [0.85, 0.92, 1.00, 1.08, 1.15],
+        "front_beta_upper": 0.98, "num_replicas": 3,
         "hidden_size": 1024, "input_dim": 8, "sequence_length": 256, "base_delay": 24,
         "task_type": "kernel_memory",
         "base_train_steps": 1500, "horizon_train_steps": 800,
@@ -566,8 +593,43 @@ FULL: dict[str, Any] = {
         "lag_min": 2, "lag_max": 192, "num_lags": 12,
         "sample_budget_n": 64, "sample_budget_n2": 256, "horizon_threshold": 0.5,
         "tau_min": 1.0, "tau_max": 20000.0, "tail_fraction": 0.15,
-        "controlled_gamma": 2.0, "alpha_jump": 1.5,
+        "reference_gamma": 2.0, "alpha_jump": 1.5,
         "stationary_window": 5, "stationary_rel_tol": 0.05,
+        "scalar_fisher_min_scales": 3, "scalar_fisher_max_neighbors": 5,
+        "scalar_fisher_max_delta_beta": 0.30,
+        "scalar_fisher_max_relative_rmse": 0.35,
+        "scalar_fisher_max_noise_fraction": 0.50,
+        "scalar_fisher_positive_control_samples": 8192,
+        "scalar_fisher_positive_control_repetitions": 5,
+        "scalar_fisher_positive_control_max_relative_error": 0.30,
+        "fim_num_targets": 4, "fim_radii": [0.5, 1.0],
+        "fim_max_relative_rmse": 0.35,
+        "fim_max_loo_relative_rmse": 0.50,
+        "fim_max_psd_projection": 0.20,
+        "fim_max_radius_relative_spread": 0.35,
+        "fim_max_sign_asymmetry": 0.35,
+        "lyapunov_trajectories": 8, "lyapunov_steps": 2048,
+        "lyapunov_washout": 256, "lyapunov_convergence_stride": 128,
+        "lyapunov_convergence_tol": 0.01,
+        # Proposed calibration pairs. Publication values are frozen only after
+        # the disjoint development run has mapped the empirical envelope.
+        "navigation_requirements": [
+            {"name": "comfortable", "class": "comfortably_feasible",
+             "minimum_reach": 1.50, "minimum_fisher_stability": 0.25,
+             "expected_feasible": True},
+            {"name": "near", "class": "near_envelope",
+             "minimum_reach": 2.50, "minimum_fisher_stability": 0.60,
+             "expected_feasible": True},
+            {"name": "outside", "class": "envelope_infeasible",
+             "minimum_reach": 5.50, "minimum_fisher_stability": 2.50,
+             "expected_feasible": False},
+        ],
+        "navigation_requirements_frozen": False,
+        "inference_confidence": 0.95, "inference_bootstrap": 4000,
+        "minimum_valid_replica_fraction": 1.0,
+        "claim_alpha_allocation": {"module_2a": 0.025, "module_2b": 0.0125,
+                                   "module_2c": 0.0125},
+        "confirmatory": False, "preregistration_frozen": False,
         "device": "auto", "num_threads": 8,
     },
     "decoupling": {

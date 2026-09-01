@@ -3,8 +3,8 @@
 # Data-generation launcher for the Reach--Sensitivity Trade-off paper.
 #
 #   exp1: active command authority of RSB versus Fisher-only selection
-#   exp2: controlled navigation of the reduced reach--Fisher front
-#   exp3: Fisher and Lyapunov endpoint reductions
+#   exp2: controlled navigation plus empirical Fisher/Lyapunov reductions
+#   exp3: analytic endpoint companion
 #   emergent: free-gate ecological complement
 #
 # Usage: ./rst.sh <exp1|exp2|exp3|emergent|all> <smoke|full>
@@ -23,8 +23,8 @@ rst.sh - data-generation launcher for the Reach--Sensitivity Trade-off
 
 Usage:
     ./rst.sh exp1     [smoke|full]   RSB versus Fisher-only command comparison
-    ./rst.sh exp2     [smoke|full]   controlled reach--Fisher front
-    ./rst.sh exp3     [smoke|full]   endpoint reductions
+    ./rst.sh exp2     [smoke|full]   unified navigation + boundary reductions
+    ./rst.sh exp3     [smoke|full]   analytic endpoint companion
     ./rst.sh emergent [smoke|full]   free-gate ecological complement
     ./rst.sh all      [smoke|full]   run all experiments
     ./rst.sh --help                  show this help
@@ -47,7 +47,7 @@ Optional headline overrides:
     X_COMMAND_MEASURE    AdamW updates in each pooled command measurement
     X_CALIBRATION_ONLY   set to 1 for a strategy-blind Exp1 calibration run
     X_POWER_PILOT        set to 1 for the disjoint full-profile Exp1 power pilot
-    R_HIDDEN R_NUM_BETA R_SEQ R_BASE_STEPS R_HORIZON_STEPS R_NUM_LAGS
+    R_HIDDEN R_NUM_BETA R_REPLICAS R_SEQ R_BASE_STEPS R_HORIZON_STEPS R_NUM_LAGS
     R_N1 R_N2 R_TASK     Experiment 2 controls
     E_NUM_KNOB E_KNOB E_HIDDEN
 
@@ -107,7 +107,8 @@ if [[ "$PROFILE" == "smoke" ]]; then
     T_HIDDEN="${T_HIDDEN:-64}";       T_NUM_BETA="${T_NUM_BETA:-7}"
     T_NUM_ETA_J="${T_NUM_ETA_J:-7}";  T_SEEDS="${T_SEEDS:-2}"
     T_REPLICAS="${T_REPLICAS:-2}";    T_BOOTSTRAP="${T_BOOTSTRAP:-20}"
-    R_HIDDEN="${R_HIDDEN:-48}";       R_NUM_BETA="${R_NUM_BETA:-4}"
+    R_HIDDEN="${R_HIDDEN:-48}";       R_NUM_BETA="${R_NUM_BETA:-5}"
+    R_REPLICAS="${R_REPLICAS:-1}"
     R_SEQ="${R_SEQ:-64}";             R_BASE_STEPS="${R_BASE_STEPS:-200}"
     R_HORIZON_STEPS="${R_HORIZON_STEPS:-120}"; R_NUM_LAGS="${R_NUM_LAGS:-5}"
     R_N1="${R_N1:-24}";               R_N2="${R_N2:-48}"
@@ -118,6 +119,7 @@ else
     T_NUM_ETA_J="${T_NUM_ETA_J:-20}"; T_SEEDS="${T_SEEDS:-8}"
     T_REPLICAS="${T_REPLICAS:-10}";   T_BOOTSTRAP="${T_BOOTSTRAP:-1000}"
     R_HIDDEN="${R_HIDDEN:-1024}";     R_NUM_BETA="${R_NUM_BETA:-12}"
+    R_REPLICAS="${R_REPLICAS:-3}"
     R_SEQ="${R_SEQ:-256}";            R_BASE_STEPS="${R_BASE_STEPS:-1500}"
     R_HORIZON_STEPS="${R_HORIZON_STEPS:-800}"; R_NUM_LAGS="${R_NUM_LAGS:-12}"
     R_N1="${R_N1:-64}";               R_N2="${R_N2:-256}"
@@ -172,6 +174,7 @@ exp1_overrides() {
 
 controlled_overrides() {
     S "controlled.hidden_size=$R_HIDDEN"; S "controlled.num_beta=$R_NUM_BETA"
+    S "controlled.num_replicas=$R_REPLICAS"
     S "controlled.sequence_length=$R_SEQ"; S "controlled.base_train_steps=$R_BASE_STEPS"
     S "controlled.horizon_train_steps=$R_HORIZON_STEPS"; S "controlled.num_lags=$R_NUM_LAGS"
     S "controlled.sample_budget_n=$R_N1"; S "controlled.sample_budget_n2=$R_N2"
@@ -204,7 +207,7 @@ run_one() {
 
 run_exp1() { run_one exp1 theory exp1_overrides; run_one exp1 rnn exp1_overrides; }
 run_exp2() { run_one exp2 theory theory_overrides; run_one exp2 rnn controlled_overrides; }
-run_exp3() { run_one exp3 theory theory_overrides; run_one exp3 rnn theory_overrides; }
+run_exp3() { run_one exp3 theory theory_overrides; }
 run_emergent() { run_one emergent rnn emergent_overrides; }
 
 dispatch() {
