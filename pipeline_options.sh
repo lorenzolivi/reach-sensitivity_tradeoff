@@ -1,5 +1,5 @@
-# Shared argument parsing for rst.sh and plot_all.sh (Bash 3.2 compatible).
-# Call after defining SCRIPT_DIR, COMMAND, PROFILE, RESULTS_DIR and usage().
+# Shared Bash 3.2 argument parsing for rst.sh and plot_all.sh.
+# Map paper task names to legacy dispatch IDs and validate flag overrides.
 pipeline_option_value() {
     local key="$1" value="$2" flag="$3"
     if [[ -n "${!key:-}" && "${!key}" != "$value" ]]; then

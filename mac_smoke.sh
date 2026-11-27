@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local execution checks using paper experiment numbers; never a full campaign.
+# Run local CPU smoke checks and an optional Apple Silicon MPS diagnostic.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -121,7 +121,7 @@ dispatch_one() {
             ;;
         exp2)
             echo "Paper Exp2: $DATASET acquisition/maintenance, CPU $ROLE and analysis"
-            # rst.sh exp1 is the historical command for paper Experiment 2.
+            # The legacy exp1 alias runs Experiment 2 and plots its results.
             local maintenance_env=(DEVICE=cpu FOREGROUND=1 X_DATASET="$DATASET" RESULTS_DIR="$OUTPUT" PYTHON="$PY")
             [[ "$DATASET" == "electricity" ]] && maintenance_env+=(X_DATA_PATH="$DATA_PATH" X_ELECTRICITY_PREFLIGHT="$PREFLIGHT")
             print_command env "${maintenance_env[@]}" "$SCRIPT_DIR/rst.sh" exp1 smoke
@@ -192,8 +192,8 @@ run_logged() (
 for requested in "${REQUESTED[@]}"; do
     archive="$(archive_for "$requested")"
     log="$OUTPUT/launch_$(basename "$archive").log"
-    # Check and retain the pipeline status before moving its log, including when
-    # the workload fails before it can initialize its own output directory.
+    # Save the exit status before moving the log into the experiment directory.
+    # Create the directory here if the check failed before writing any outputs.
     if run_logged "$requested" 2>&1 | tee "$log"; then status=0; else status=$?; fi
     mkdir -p "$archive"
     mv "$log" "$archive/launch.log"

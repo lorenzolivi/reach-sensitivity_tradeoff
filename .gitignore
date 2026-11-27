@@ -12,13 +12,15 @@ build/
 .ruff_cache/
 .mplcache/
 
-# Generated experiment outputs
+# Simulation archives, logs, and figures written under experiment output roots
 output/
 outputs/
 results/
 results_exp2/
-data/
 results_smoke*/
+
+# Downloaded datasets and locally prepared inputs
+data/
 
 # Local exploratory notebooks/scripts not part of the replication pipeline
 visualize_mixed_sde_jax.py
@@ -33,7 +35,7 @@ diagnostics/*_v[0-9]*/
 diagnostics/*_rerun*/
 diagnostics/output*/
 
-# LaTeX / Overleaf-managed paper sources
+# Local manuscript sources and figures exported for Overleaf
 latex/
 
 # Editor
