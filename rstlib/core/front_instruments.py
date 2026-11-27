@@ -8,10 +8,13 @@ chart FIM, and Lyapunov-crossing diagnostics used by Experiment 2.
 Two divergence conventions are deliberately kept distinct:
 
 * ``average symmetric KL`` obeys ``2 D_sym = u.T F u + o(||u||^2)``;
-* the Berisha--Hero ``D_alpha`` estimator obeys the same local normalization,
-  so the quadratic response is always recorded as ``q = 2 D``.
+* the Berisha--Hero ``D_alpha`` used here obeys
+  ``D_alpha = alpha * (1-alpha) * u.T F u + o(||u||^2)``. Here ``alpha``
+  is the sample-mixture fraction, not the model's jump-tail index. Thus its
+  quadratic response is ``D_alpha / (alpha * (1-alpha))`` and, for the
+  balanced samples used by Experiment 2, ``q = 4 D_alpha``.
 
-Keeping the factor of two explicit prevents a harmless slope convention from
+Keeping the normalization explicit prevents a harmless slope convention from
 silently changing determinant-level quantities.
 """
 
@@ -63,15 +66,502 @@ def friedman_rafsky_divergence_1d(
         np.count_nonzero(np.diff(sorted_values) == 0.0)
         / max(1, sorted_values.size - 1)
     )
+    alpha = float(a.size / (a.size + b.size))
+    normalization = alpha * (1.0 - alpha)
+    divergence = float(max(0.0, raw))
     return {
-        "divergence": float(max(0.0, raw)),
+        "divergence": divergence,
         "divergence_raw": float(raw),
-        "quadratic_response": float(2.0 * max(0.0, raw)),
+        "quadratic_response": float(divergence / normalization),
+        "quadratic_response_raw": float(raw / normalization),
+        "sample_fraction_alpha": alpha,
+        "sample_fraction": alpha,
+        "local_metric_normalization": normalization,
         "cross_edges": cross_edges,
         "n_first": int(a.size),
         "n_second": int(b.size),
         "tie_fraction": tie_fraction,
-        "convention": "berisha_hero_D_alpha; q=2D_alpha",
+        "convention": (
+            "berisha_hero_D_alpha; "
+            "q=D_alpha/[alpha*(1-alpha)]; balanced q=4D_alpha"
+        ),
+    }
+
+
+def _trapezoid_weights(grid: np.ndarray) -> np.ndarray:
+    """Positive quadrature weights for a strictly increasing 1D grid."""
+    x = np.asarray(grid, dtype=float).reshape(-1)
+    if x.size < 3 or np.any(~np.isfinite(x)) or np.any(np.diff(x) <= 0.0):
+        raise ValueError("grid must contain at least three increasing finite values")
+    weights = np.empty_like(x)
+    weights[0] = 0.5 * (x[1] - x[0])
+    weights[-1] = 0.5 * (x[-1] - x[-2])
+    weights[1:-1] = 0.5 * (x[2:] - x[:-2])
+    return weights
+
+
+def _normalized_density_rows(
+    densities: np.ndarray,
+    weights: np.ndarray,
+    *,
+    name: str,
+) -> np.ndarray:
+    values = np.asarray(densities, dtype=float)
+    if values.ndim == 1:
+        values = values[None, :]
+    if values.ndim != 2 or values.shape[1] != weights.size:
+        raise ValueError(f"{name} must have one column per grid point")
+    if np.any(~np.isfinite(values)) or np.any(values < 0.0):
+        raise ValueError(f"{name} must contain finite nonnegative densities")
+    masses = values @ weights
+    if np.any(~np.isfinite(masses)) or np.any(masses <= 0.0):
+        raise ValueError(f"every row of {name} must have positive mass")
+    return values / masses[:, None]
+
+
+def _fisher_matrix_diagnostics(matrix: np.ndarray, tolerance: float) -> dict:
+    """Keep signed eigenvalues: an indefinite estimate is not a resolved FIM."""
+    if not math.isfinite(tolerance) or tolerance <= 0.0:
+        raise ValueError("rank_relative_tolerance must be finite and positive")
+    eigenvalues = np.linalg.eigvalsh(matrix)
+    threshold = tolerance * max(float(np.max(np.abs(eigenvalues))), np.finfo(float).eps)
+    positive_definite = bool(np.all(eigenvalues > threshold))
+    return {
+        "eigenvalues": eigenvalues,
+        "determinant": float(np.linalg.det(matrix)),
+        "log_determinant": (
+            float(np.sum(np.log(eigenvalues))) if positive_definite
+            else float("nan") if np.any(eigenvalues < -threshold) else float("-inf")
+        ),
+        "condition_number": (
+            float(eigenvalues[-1] / eigenvalues[0]) if positive_definite else float("inf")
+        ),
+        "numerical_rank": int(np.count_nonzero(np.abs(eigenvalues) > threshold)),
+        "negative_eigenvalues": int(np.count_nonzero(eigenvalues < -threshold)),
+        "rank_threshold": float(threshold),
+        "positive_definite": positive_definite,
+    }
+
+
+def independent_score_cross_gram(
+    grid: np.ndarray,
+    sqrt_derivatives_a: np.ndarray,
+    sqrt_derivatives_b: np.ndarray,
+    *,
+    rank_relative_tolerance: float = 1e-8,
+) -> dict:
+    """Symmetrized cross-Gram of independently estimated sqrt-density gradients.
+
+    The two banks must use independent measurement noise and the same frozen
+    grid, smoothing, steps and support. Dependence among coordinates within a
+    bank is allowed. Independence cannot be certified from the arrays alone.
+    The cross product removes the self-Gram's noise covariance term in
+    expectation, NOT smoothing or finite-difference bias. It need not be PSD;
+    negative eigenvalues are retained, not clipped to create a determinant.
+    """
+    weights = _trapezoid_weights(grid)
+    first = np.asarray(sqrt_derivatives_a, dtype=float)
+    second = np.asarray(sqrt_derivatives_b, dtype=float)
+    if (first.ndim != 2 or first.shape != second.shape
+            or first.shape[0] == 0 or first.shape[1] != weights.size):
+        raise ValueError("derivative banks must have equal nonempty d-by-grid shape")
+    if np.any(~np.isfinite(first)) or np.any(~np.isfinite(second)):
+        raise ValueError("derivative banks must be finite")
+    product = (first * weights) @ second.T
+    matrix = 2.0 * (product + product.T)
+    self_mean = 2.0 * ((first * weights) @ first.T + (second * weights) @ second.T)
+    difference = first - second
+    noise_matrix = 2.0 * ((difference * weights) @ difference.T)
+    diagnostics = _fisher_matrix_diagnostics(matrix, float(rank_relative_tolerance))
+    return {
+        "matrix": matrix,
+        "self_gram_mean": self_mean,
+        "self_minus_cross": noise_matrix,
+        "relative_noise_correction": float(
+            np.linalg.norm(noise_matrix, ord="fro")
+            / max(float(np.linalg.norm(self_mean, ord="fro")), np.finfo(float).eps)
+        ),
+        **diagnostics,
+        "dimension": int(first.shape[0]),
+        "resolved": bool(diagnostics["positive_definite"]),
+        "claim_ready": False,
+        "independent_bank_sampling_required": True,
+        "bias_correction_scope": "independent noise covariance only; smoothing and locality bias remain",
+        "convention": "4 * sym integral[g_A g_B.T]; g = d sqrt(p); raw eigenvalues",
+    }
+
+
+def univariate_density_score_fisher(
+    grid: np.ndarray,
+    center_density: np.ndarray,
+    minus_densities: np.ndarray,
+    plus_densities: np.ndarray,
+    coordinate_steps: np.ndarray,
+    *,
+    density_floor_fraction: float = 1e-10,
+    rank_relative_tolerance: float = 1e-8,
+) -> dict:
+    """Estimate a multivariate control FIM from scalar observation laws.
+
+    The observation variable is one-dimensional, but the parameter vector may
+    have arbitrary dimension ``d``.  For each control coordinate this function
+    consumes densities at ``theta - h_i e_i`` and ``theta + h_i e_i``.  It
+    estimates all entries simultaneously through the square-root-density
+    identity
+
+    ``F_ij = 4 integral d_i sqrt(p) d_j sqrt(p) dx``.
+
+    The resulting matrix is a Gram matrix and is therefore positive
+    semidefinite without eigenvalue clipping.  A direct density-derivative
+    calculation is returned as a stability diagnostic.  This implements the
+    centered-density strategy studied by Har-Shemesh et al. (2016), while the
+    square-root form avoids division by a very small center density.
+    """
+    x = np.asarray(grid, dtype=float).reshape(-1)
+    weights = _trapezoid_weights(x)
+    center_rows = _normalized_density_rows(
+        np.asarray(center_density, dtype=float), weights, name="center_density"
+    )
+    if center_rows.shape[0] != 1:
+        raise ValueError("center_density must describe exactly one law")
+    center = center_rows[0]
+    minus = _normalized_density_rows(
+        np.asarray(minus_densities, dtype=float), weights, name="minus_densities"
+    )
+    plus = _normalized_density_rows(
+        np.asarray(plus_densities, dtype=float), weights, name="plus_densities"
+    )
+    steps = np.asarray(coordinate_steps, dtype=float).reshape(-1)
+    if minus.shape != plus.shape:
+        raise ValueError("minus_densities and plus_densities must have equal shape")
+    if minus.shape[0] != steps.size:
+        raise ValueError("one plus/minus density pair is required per coordinate")
+    if steps.size == 0 or np.any(~np.isfinite(steps)) or np.any(steps <= 0.0):
+        raise ValueError("coordinate_steps must be finite and positive")
+    if not (0.0 <= float(density_floor_fraction) < 1.0):
+        raise ValueError("density_floor_fraction must lie in [0, 1)")
+    if float(rank_relative_tolerance) <= 0.0:
+        raise ValueError("rank_relative_tolerance must be positive")
+
+    denominator = 2.0 * steps[:, None]
+    sqrt_derivatives = (np.sqrt(plus) - np.sqrt(minus)) / denominator
+    matrix = 4.0 * ((sqrt_derivatives * weights) @ sqrt_derivatives.T)
+    matrix = 0.5 * (matrix + matrix.T)
+
+    density_derivatives = (plus - minus) / denominator
+    floor = float(density_floor_fraction) * float(np.max(center))
+    retained = center > max(floor, 0.0)
+    retained_mass = float(np.dot(center[retained], weights[retained]))
+    if np.any(retained):
+        scaled = density_derivatives[:, retained] * np.sqrt(
+            weights[retained] / center[retained]
+        )
+        density_matrix = scaled @ scaled.T
+        density_matrix = 0.5 * (density_matrix + density_matrix.T)
+    else:
+        density_matrix = np.full_like(matrix, np.nan)
+
+    diagnostics = _fisher_matrix_diagnostics(matrix, float(rank_relative_tolerance))
+    density_scale = max(float(np.linalg.norm(matrix, ord="fro")), np.finfo(float).eps)
+    representation_difference = (
+        float(np.linalg.norm(matrix - density_matrix, ord="fro") / density_scale)
+        if np.all(np.isfinite(density_matrix)) else float("nan")
+    )
+    score_integrals = density_derivatives @ weights
+    return {
+        "matrix": matrix,
+        "density_derivative_matrix": density_matrix,
+        "sqrt_density_derivatives": sqrt_derivatives,
+        **diagnostics,
+        "dimension": int(steps.size),
+        "number_unique_entries": int(steps.size * (steps.size + 1) // 2),
+        "required_laws_per_radius": int(1 + 2 * steps.size),
+        "coordinate_steps": steps,
+        "retained_center_mass": retained_mass,
+        "excluded_center_mass": float(max(0.0, 1.0 - retained_mass)),
+        "maximum_absolute_score_integral": float(np.max(np.abs(score_integrals))),
+        "representation_relative_difference": representation_difference,
+        "resolved": bool(np.all(np.isfinite(matrix))),
+        "claim_ready": False,
+        "score_noise_bias_checked": False,
+        "convention": (
+            "scalar observation law; multivariate control score Gram; "
+            "F_ij=4*integral[d_i sqrt(p)*d_j sqrt(p)]"
+        ),
+    }
+
+
+def _gaussian_kde_density_1d(
+    samples: np.ndarray,
+    grid: np.ndarray,
+    bandwidth: float,
+    bounds: tuple[float, float],
+    *,
+    reflect: bool,
+    chunk_size: int = 2048,
+) -> np.ndarray:
+    values = np.asarray(samples, dtype=float).reshape(-1)
+    values = values[np.isfinite(values)]
+    if values.size < 2:
+        raise ValueError("each law needs at least two finite samples")
+    x = np.asarray(grid, dtype=float).reshape(-1)
+    lo, hi = map(float, bounds)
+    if np.any(values < lo) or np.any(values > hi):
+        raise ValueError("all samples must lie inside the fixed support")
+    normalizer = float(bandwidth) * math.sqrt(2.0 * math.pi) * values.size
+    density = np.zeros(x.size, dtype=float)
+    for start in range(0, values.size, int(chunk_size)):
+        sample = values[start:start + int(chunk_size)]
+        standardized = (x[:, None] - sample[None, :]) / float(bandwidth)
+        density += np.sum(np.exp(-0.5 * standardized**2), axis=1)
+        if reflect:
+            lower = 2.0 * lo - sample
+            upper = 2.0 * hi - sample
+            z_lower = (x[:, None] - lower[None, :]) / float(bandwidth)
+            z_upper = (x[:, None] - upper[None, :]) / float(bandwidth)
+            density += np.sum(np.exp(-0.5 * z_lower**2), axis=1)
+            density += np.sum(np.exp(-0.5 * z_upper**2), axis=1)
+    return density / normalizer
+
+
+def estimate_univariate_control_fisher(
+    center_samples: np.ndarray,
+    minus_samples: list[np.ndarray] | tuple[np.ndarray, ...],
+    plus_samples: list[np.ndarray] | tuple[np.ndarray, ...],
+    coordinate_steps: np.ndarray,
+    *,
+    bounds: tuple[float, float],
+    grid_size: int = 512,
+    bandwidth: float | None = None,
+    reflect: bool = True,
+    density_floor_fraction: float = 1e-10,
+    rank_relative_tolerance: float = 1e-8,
+) -> dict:
+    """KDE front end for :func:`univariate_density_score_fisher`.
+
+    One fixed support, grid, and bandwidth are shared by the center and every
+    perturbation branch.  This prevents estimator changes from being mistaken
+    for control derivatives.  Uncertainty must be computed across independent
+    trained-network seeds; neurons and time samples are within-seed density
+    measurements, not inferential replicates.
+    """
+    steps = np.asarray(coordinate_steps, dtype=float).reshape(-1)
+    minus_list = [np.asarray(values, dtype=float).reshape(-1) for values in minus_samples]
+    plus_list = [np.asarray(values, dtype=float).reshape(-1) for values in plus_samples]
+    if len(minus_list) != steps.size or len(plus_list) != steps.size:
+        raise ValueError("one plus/minus sample law is required per coordinate")
+    center = np.asarray(center_samples, dtype=float).reshape(-1)
+    laws = [center, *minus_list, *plus_list]
+    laws = [values[np.isfinite(values)] for values in laws]
+    if any(values.size < 2 for values in laws):
+        raise ValueError("every law needs at least two finite samples")
+    lo, hi = map(float, bounds)
+    if not hi > lo:
+        raise ValueError("bounds must have positive width")
+    if int(grid_size) < 32:
+        raise ValueError("grid_size must be at least 32")
+    if any(np.any(values < lo) or np.any(values > hi) for values in laws):
+        raise ValueError("all samples must lie inside the fixed support")
+    grid = np.linspace(lo, hi, int(grid_size))
+    if bandwidth is None:
+        pooled = np.concatenate(laws)
+        spread = float(np.std(pooled, ddof=1))
+        q25, q75 = np.quantile(pooled, [0.25, 0.75])
+        robust = float((q75 - q25) / 1.349)
+        scale_candidates = [value for value in (spread, robust) if value > 0.0]
+        scale = min(scale_candidates) if scale_candidates else (hi - lo) / 6.0
+        n_eff = min(values.size for values in laws)
+        grid_step = (hi - lo) / (int(grid_size) - 1)
+        bandwidth = max(0.9 * scale * n_eff ** (-0.2), 1.5 * grid_step)
+    bandwidth = float(bandwidth)
+    if not math.isfinite(bandwidth) or bandwidth <= 0.0:
+        raise ValueError("bandwidth must be finite and positive")
+
+    densities = [
+        _gaussian_kde_density_1d(
+            values, grid, bandwidth, (lo, hi), reflect=bool(reflect)
+        )
+        for values in laws
+    ]
+    result = univariate_density_score_fisher(
+        grid,
+        densities[0],
+        np.asarray(densities[1:1 + steps.size]),
+        np.asarray(densities[1 + steps.size:]),
+        steps,
+        density_floor_fraction=density_floor_fraction,
+        rank_relative_tolerance=rank_relative_tolerance,
+    )
+    result.update({
+        "grid": grid,
+        "bandwidth": bandwidth,
+        "bounds": [lo, hi],
+        "boundary_reflection": bool(reflect),
+        "sample_counts": [int(values.size) for values in laws],
+        "density_estimator": "fixed-support common-bandwidth Gaussian KDE",
+    })
+    return result
+
+
+def estimate_cross_fitted_control_fisher(
+    center_samples_a: np.ndarray,
+    minus_samples_a: list[np.ndarray] | tuple[np.ndarray, ...],
+    plus_samples_a: list[np.ndarray] | tuple[np.ndarray, ...],
+    center_samples_b: np.ndarray,
+    minus_samples_b: list[np.ndarray] | tuple[np.ndarray, ...],
+    plus_samples_b: list[np.ndarray] | tuple[np.ndarray, ...],
+    coordinate_steps: np.ndarray,
+    *,
+    bounds: tuple[float, float],
+    bandwidth: float,
+    grid_size: int = 512,
+    reflect: bool = True,
+    density_floor_fraction: float = 1e-10,
+    rank_relative_tolerance: float = 1e-8,
+) -> dict:
+    """Independent-bank KDE cross-Gram; all nuisance settings are frozen externally.
+
+    ``bandwidth`` is required: selecting it jointly on A and B would couple
+    their noise. Independent trajectories/replicas supply the two banks, not a
+    random split of correlated neurons or adjacent snapshots. Splitting whole
+    networks changes the target to a population-law FIM unless the banks share
+    the same conditioned network state. The sampling design must declare which
+    law is being estimated. Whole independent banks are the uncertainty units.
+
+    Bounds are shared, out-of-support samples are rejected, and the Gaussian
+    KDE is normalized on that interval, optionally with boundary reflection.
+    This estimates the declared support-conditioned law, not omitted tail mass.
+    """
+    if bandwidth is None or not math.isfinite(float(bandwidth)) or float(bandwidth) <= 0.0:
+        raise ValueError("a finite positive independently calibrated bandwidth is required")
+    estimates = [
+        estimate_univariate_control_fisher(
+            center, minus, plus, coordinate_steps, bounds=bounds,
+            bandwidth=float(bandwidth), grid_size=grid_size, reflect=reflect,
+            density_floor_fraction=density_floor_fraction,
+            rank_relative_tolerance=rank_relative_tolerance,
+        )
+        for center, minus, plus in (
+            (center_samples_a, minus_samples_a, plus_samples_a),
+            (center_samples_b, minus_samples_b, plus_samples_b),
+        )
+    ]
+    first, second = estimates
+    result = independent_score_cross_gram(
+        first["grid"], first["sqrt_density_derivatives"],
+        second["sqrt_density_derivatives"],
+        rank_relative_tolerance=rank_relative_tolerance,
+    )
+    result.update({
+        "grid": first["grid"],
+        "coordinate_steps": first["coordinate_steps"],
+        "bandwidth": float(bandwidth),
+        "bounds": first["bounds"],
+        "boundary_reflection": bool(reflect),
+        "density_floor_fraction": float(density_floor_fraction),
+        "sample_counts_by_bank": [item["sample_counts"] for item in estimates],
+        "required_law_settings_per_radius": first["required_laws_per_radius"],
+        "required_independent_banks": 2,
+        "representation_relative_difference_by_bank": [
+            item["representation_relative_difference"] for item in estimates
+        ],
+        "excluded_center_mass_by_bank": [item["excluded_center_mass"] for item in estimates],
+        "density_estimator": "fixed-support common-bandwidth Gaussian KDE; independent-bank cross-Gram",
+        "tail_policy": "reject out-of-support observations; normalize KDE on fixed bounds",
+    })
+    return result
+
+
+def recover_latent_control_fisher(
+    accessible_fisher: np.ndarray,
+    omega_jacobian: np.ndarray,
+    *,
+    maximum_condition_number: float,
+    rank_relative_tolerance: float = 1e-8,
+    law_factors_through_omega: bool = False,
+) -> dict:
+    """Recover ``F_omega`` from ``F_theta = J.T F_omega J`` when identified.
+
+    ``omega_jacobian`` is ``J = d omega / d theta`` and has shape
+    ``(d_omega, d_theta)``.  Recovery is unique on the mesoscopic control space
+    only when ``d_theta >= d_omega`` and ``J`` has full row rank.  The condition
+    number gate is binding because inversion otherwise amplifies calibration
+    error into an apparently large determinant. The caller must independently
+    justify that theta changes the law only through omega. A calibrated full-
+    rank Jacobian cannot establish that model assumption on its own.
+    """
+    fisher_theta = np.asarray(accessible_fisher, dtype=float)
+    jacobian = np.asarray(omega_jacobian, dtype=float)
+    if fisher_theta.ndim != 2 or fisher_theta.shape[0] != fisher_theta.shape[1]:
+        raise ValueError("accessible_fisher must be square")
+    if jacobian.ndim != 2 or jacobian.shape[1] != fisher_theta.shape[0]:
+        raise ValueError(
+            "omega_jacobian columns must match accessible_fisher dimension"
+        )
+    if np.any(~np.isfinite(fisher_theta)) or np.any(~np.isfinite(jacobian)):
+        raise ValueError("accessible_fisher and omega_jacobian must be finite")
+    if float(maximum_condition_number) <= 1.0:
+        raise ValueError("maximum_condition_number must exceed one")
+    if float(rank_relative_tolerance) <= 0.0:
+        raise ValueError("rank_relative_tolerance must be positive")
+
+    d_omega, d_theta = jacobian.shape
+    singular_values = np.linalg.svd(jacobian, compute_uv=False)
+    largest = float(singular_values[0]) if singular_values.size else 0.0
+    threshold = float(rank_relative_tolerance) * max(
+        largest, np.finfo(float).eps
+    )
+    rank = int(np.count_nonzero(singular_values > threshold))
+    condition = (
+        float(singular_values[0] / singular_values[-1])
+        if singular_values.size >= d_omega
+        and singular_values[-1] > threshold
+        else float("inf")
+    )
+    identified = bool(
+        law_factors_through_omega
+        and d_theta >= d_omega
+        and rank == d_omega
+        and math.isfinite(condition)
+        and condition <= float(maximum_condition_number)
+    )
+    if not identified:
+        return {
+            "matrix": np.full((d_omega, d_omega), np.nan),
+            "eigenvalues": np.full(d_omega, np.nan),
+            "determinant": float("nan"),
+            "log_determinant": float("nan"),
+            "jacobian_rank": rank,
+            "jacobian_condition_number": condition,
+            "omega_dimension": int(d_omega),
+            "accessible_dimension": int(d_theta),
+            "identified": False,
+            "resolved": False,
+            "law_factorization_declared": bool(law_factors_through_omega),
+        }
+
+    # R is a right inverse of J: J @ R = I. Therefore R.T F_theta R = F_omega.
+    right_inverse = np.linalg.pinv(jacobian, rcond=float(rank_relative_tolerance))
+    matrix = right_inverse.T @ fisher_theta @ right_inverse
+    matrix = 0.5 * (matrix + matrix.T)
+    eigenvalues = np.linalg.eigvalsh(matrix)
+    positive_definite = bool(np.all(eigenvalues > 0.0))
+    determinant = float(np.linalg.det(matrix))
+    return {
+        "matrix": matrix,
+        "eigenvalues": eigenvalues,
+        "determinant": determinant,
+        "log_determinant": (
+            float(np.sum(np.log(eigenvalues)))
+            if positive_definite else float("-inf")
+        ),
+        "jacobian_rank": rank,
+        "jacobian_condition_number": condition,
+        "omega_dimension": int(d_omega),
+        "accessible_dimension": int(d_theta),
+        "identified": True,
+        "resolved": bool(np.all(np.isfinite(matrix))),
+        "law_factorization_declared": True,
     }
 
 
@@ -104,25 +594,34 @@ def _vector_to_symmetric(values: np.ndarray, dimension: int) -> np.ndarray:
 
 def fit_psd_fisher_matrix(
     displacements: np.ndarray,
-    divergences: np.ndarray,
+    quadratic_responses: np.ndarray,
     *,
     minimum_directions: int | None = None,
+    allow_signed_responses: bool = False,
 ) -> dict:
-    """Reconstruct a local control-chart FIM from nonparametric divergences.
+    """Reconstruct a local control-chart FIM from quadratic responses.
 
-    The unconstrained Berisha--Hero least-squares estimate is projected onto the
-    positive-semidefinite cone by clipping negative eigenvalues.  This is not a
-    substitute for their semidefinite program, but it is deterministic,
+    ``quadratic_responses[m]`` must already use the convention
+    ``q_m = u_m.T @ F @ u_m``. Keeping divergence normalization outside this
+    function prevents estimator-specific constants from silently rescaling a
+    determinant. The unconstrained least-squares estimate is projected onto the
+    positive-semidefinite cone by clipping negative eigenvalues. This is not a
+    substitute for a semidefinite program, but it is deterministic,
     dependency-free, and exposes the projection size as a binding diagnostic.
+    Diagnostics can retain negative finite-sample divergence responses with
+    ``allow_signed_responses=True`` and inspect ``unconstrained_matrix``;
+    the default production behavior is unchanged.
     """
     u = np.asarray(displacements, dtype=float)
     d = int(u.shape[1]) if u.ndim == 2 else 0
-    divergence = np.asarray(divergences, dtype=float).reshape(-1)
-    if u.ndim != 2 or d < 1 or u.shape[0] != divergence.size:
-        raise ValueError("displacements and divergences must align")
-    valid = np.all(np.isfinite(u), axis=1) & np.isfinite(divergence) & (divergence >= 0.0)
+    response = np.asarray(quadratic_responses, dtype=float).reshape(-1)
+    if u.ndim != 2 or d < 1 or u.shape[0] != response.size:
+        raise ValueError("displacements and quadratic_responses must align")
+    valid = np.all(np.isfinite(u), axis=1) & np.isfinite(response)
+    if not allow_signed_responses:
+        valid &= response >= 0.0
     u = u[valid]
-    divergence = divergence[valid]
+    response = response[valid]
     design = _quadratic_design(u) if u.size else np.empty((0, d * (d + 1) // 2))
     required = int(minimum_directions or d * (d + 1) // 2)
     design_rank = int(np.linalg.matrix_rank(design)) if design.size else 0
@@ -141,7 +640,7 @@ def fit_psd_fisher_matrix(
             "resolved": False,
         }
 
-    q = 2.0 * divergence
+    q = response
     vector = np.linalg.lstsq(design, q, rcond=None)[0]
     raw_matrix = _vector_to_symmetric(vector, d)
     raw_matrix = 0.5 * (raw_matrix + raw_matrix.T)

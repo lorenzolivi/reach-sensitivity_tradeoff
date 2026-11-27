@@ -1,0 +1,35 @@
+{
+  "contract": "saved_origin_lyapunov_extension_v1",
+  "phase": "validation_confirmation",
+  "description": "Template only: replace development evidence after the declared calibration and scientific review. Measurement settings and selection must match the completed calibration declaration. Unresolved cases remain in the report; no automatic boundary or closure claim is made.",
+  "selection": {"candidate_ids": "all", "paired_seeds": "all"},
+  "measurement": {
+    "dtype": "float64",
+    "trajectories": 8,
+    "tangent_orientations": 4,
+    "state_washout": 8192,
+    "tangent_warmup": 32768,
+    "scored_steps": 1048576,
+    "block_steps": 65536,
+    "chunk_steps": 1024,
+    "checkpoint_chunks": 4,
+    "absolute_tolerance": 0.000001,
+    "relative_tolerance": 0.05,
+    "sign_margin": 0.000001,
+    "checkpoints": [131072, 262144, 524288, 1048576]
+  },
+  "closure": {
+    "bootstrap_replicates": 1000,
+    "bootstrap_seed": 20261117,
+    "confidence_level": 0.95,
+    "beta_boundary_tolerance": 0.05
+  },
+  "development_evidence": {
+    "archive": "REQUIRED_COMPLETED_DEVELOPMENT_CALIBRATION_ARCHIVE",
+    "summary_sha256": "REQUIRED_SHA256_OF_CALIBRATION_SUMMARY_FILE",
+    "protocol_sha256": "REQUIRED_NORMALIZED_PROTOCOL_SHA256_FROM_CALIBRATION_PLAN",
+    "validation_outcomes_used": false,
+    "reviewed_sufficient": false,
+    "review_note": ""
+  }
+}

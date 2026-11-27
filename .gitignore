@@ -9,18 +9,22 @@ __pycache__/
 dist/
 build/
 .pytest_cache/
+.ruff_cache/
 .mplcache/
 
 # Generated experiment outputs
 output/
 outputs/
 results/
+results_exp2/
+data/
 results_smoke*/
 
 # Local exploratory notebooks/scripts not part of the replication pipeline
 visualize_mixed_sde_jax.py
 
 # Generated diagnostics outputs (keep diagnostics code tracked)
+diagnostics/canonical_scaling_exchange_*/
 diagnostics/results*/
 diagnostics/drift_*/
 diagnostics/*_smoketest*/
@@ -31,9 +35,6 @@ diagnostics/output*/
 
 # LaTeX / Overleaf-managed paper sources
 latex/
-
-# Temporary local experimental protocol draft
-PREREGISTRATION.md
 
 # Editor
 *.swp
@@ -53,8 +54,3 @@ logs/
 
 # Generated figures
 figures/
-
-# Generated fisher_scaling diagnostic outputs (code+README stay tracked)
-diagnostics/fisher_scaling/*.csv
-diagnostics/fisher_scaling/*.png
-diagnostics/fisher_scaling/summary.json

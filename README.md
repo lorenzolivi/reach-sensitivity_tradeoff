@@ -1,153 +1,115 @@
-# The Reach-Sensitivity Trade-Off
+# The Reach–Sensitivity Trade-Off
 
-Code accompanying the ongoing project:
+Code accompanying *The Reach–Sensitivity Trade-Off in the Learning Dynamics of
+Recurrent Neural Networks* by **Lorenzo Livi** and **Filippo Maria Bianchi**.
 
-**Lorenzo Livi**  
-*The Reach-Sensitivity Trade-Off*
+**arXiv link** — to be added
 
-Preprint: forthcoming.
+## Overview
 
-This repository studies gated recurrent systems whose effective time-scale
-spectra emerge from coupled network and AdamW dynamics. The empirical campaign
-tests robust operating-band selection and, in one unified controlled campaign,
-Pareto navigation plus the Fisher and Lyapunov boundary reductions. Trained-network experiments
-use the manuscript's input- and state-dependent multi-gate DiagGate RNN.
+The experiments train gated recurrent networks and measure the trade-off between
+temporal reach, the ability to steer the learned dynamics, and the stability of
+the time-scale spectrum.
 
-## Install
+| Experiment | Launcher task | Dataset |
+| --- | --- | --- |
+| 1. Sensitivity decoupling | `decoupling` | Synthetic and Electricity |
+| 2. Acquisition and maintenance | `maintenance` | Synthetic and Electricity |
+| 3. Navigation of the reach–stability trade-off | `navigation` | Synthetic |
 
-Python 3.10+ is required.
+## Setup
+
+Use the Anaconda environment `torch-2.10-py311` with Python 3.11 and PyTorch
+2.10.0. For a fresh environment, create it with
+`conda create -n torch-2.10-py311 python=3.11 pip`. On the DGX, install the
+CUDA-enabled PyTorch build for that machine before installing the requirements.
 
 ```bash
+conda activate torch-2.10-py311
 python -m pip install -r requirements.txt
 ```
 
-PyTorch is required for RNN runs. NumPy and Matplotlib are required for analysis
-and plotting.
+Run commands from the repository root. Smoke checks and saved-data analysis run
+on CPU. Full simulations are intended for CUDA.
 
-## Reproduce
-
-`rst.sh` generates data; `plot_all.sh` renders figures from existing data.
+## Smoke checks
 
 ```bash
-./rst.sh exp1 smoke
-./plot_all.sh exp1 smoke
+./mac_smoke.sh exp1
+./mac_smoke.sh exp2
+./rst.sh navigation smoke
 ```
 
-The experiment names are:
-
-```text
-exp1       Fisher-only versus RSB passive-response and active-command comparison
-exp2       controlled navigation plus empirical Fisher/Lyapunov reductions
-exp3       analytic endpoint companion
-emergent   free-gate ecological complement
-all        all available experiments
-```
-
-Each command accepts `smoke` or `full`. Smoke runs in the foreground and checks
-the full artifact path at reduced scale. Full runs use the publication profile
-and launch in the background. Experiment 1 uses three publication-profile
-stages: strategy-blind calibration, a disjoint power pilot, and the frozen
-confirmatory run. The latter two remain blocked until their preceding review is
-incorporated into the manuscript protocol and the corresponding freeze flag in
-`rstlib/profiles.py` is set.
+The first two commands run the synthetic CPU smoke tests and generate plots.
+The navigation command previews the plan. To execute its development smoke run
+and analyze the output, use:
 
 ```bash
-X_CALIBRATION_ONLY=1 ./rst.sh exp1 full
-X_POWER_PILOT=1 ./rst.sh exp1 full
-./rst.sh exp1 full
+X_NAV_STAGE=development ./rst.sh navigation smoke --device cpu
+X_NAV_STAGE=development ./plot_all.sh navigation smoke
 ```
 
-The first two stages write to `results/exp1_calibration_full/` and
-`results/exp1_power_pilot_full/`. Calibration does not select or compare either
-strategy. The power pilot uses a seed namespace disjoint from confirmation and
-cannot produce a confirmatory claim.
+## Full simulations and figures
 
-The RNN device is selected automatically in the order CUDA, MPS, CPU. Override
-it only when needed:
+Run full simulations from a fresh checkout. Existing full runs reserve their
+seed banks, including when you choose a different output directory. For the
+synthetic experiments, run each pair in order:
 
 ```bash
-DEVICE=cpu ./rst.sh exp1 smoke
+./rst.sh decoupling full --device cuda --foreground
+./plot_all.sh decoupling full
+
+./rst.sh maintenance full --device cuda --foreground
+./plot_all.sh maintenance full
 ```
 
-On macOS, one command can keep the machine awake through generation and
-plotting:
+For the Electricity experiments, prepare the dataset and run the
+[decoupling](protocols/exp1/electricity_full.json) and
+[maintenance](protocols/exp2/electricity_full.json) protocols:
 
 ```bash
-caffeinate -dimsu /bin/zsh -lc 'DEVICE=cpu ./rst.sh exp1 smoke && ./plot_all.sh exp1 smoke'
+python -m rstlib.core.real_data --download
+./rst.sh all full --dataset electricity --device cuda --plan-only
+./rst.sh all full --dataset electricity --device cuda --foreground
+./plot_all.sh all full --dataset electricity
 ```
 
-Generated artifacts are written to:
-
-```text
-results/<experiment>_<profile>/<modality>/
-```
-
-The complete profile definitions live in `rstlib/profiles.py`. Run
-`./rst.sh --help` for supported headline overrides.
-
-## Repository Layout
-
-The layout makes the division of labour structural: a simulation process that
-writes artifacts and an analysis/plotting process that only reads them.
-Changing a figure never requires rerunning an experiment.
-
-```text
-rst.sh, run.py         simulation launcher + dispatcher (writes results/)
-plot_all.sh, plot.py   analysis/plotting launcher + dispatcher (reads results/)
-rstlib/
-  profiles.py          smoke/full experiment configurations (preregistered values)
-  core/                shared theory, statistics, measurement, and I/O helpers
-  experiments/         simulation drivers dispatched by run.py; never render figures
-  analysis/            figure renderers dispatched by plot.py; read only persisted
-                       artifacts, never import experiment drivers
-                       (manuscript_figures.py draws the schematic latex/ figures)
-  quarantine/          quarantined forced-spectrum tooling; no dispatch entry
-diagnostics/           narrow verification scripts for specific assumptions
-                       (fisher_scaling bracket; reanalyze_calibration)
-tests/                 automated correctness tests for the library
-                       (test_architecture.py enforces the layout contract above)
-results/               generated experiment artifacts (per run directory)
-latex/                 manuscript sources (managed on Overleaf; local copy)
-```
-
-`tests/` and `diagnostics/` differ in kind: tests are fast, deterministic
-correctness checks of the code that run on every change; diagnostics are
-scientific checks of specific modelling assumptions that produce artifacts of
-their own.
-
-### Adding Or Changing A Figure
-
-Repository figures are generated only from persisted artifacts. When the
-required measurements are already archived, add a module under
-`rstlib/analysis/` whose `plot(run_dir, output_dir, dpi)` reads only those
-artifact files, then register it in `plot.py` or expose a `main()`.
-`rstlib/analysis/plot_spectra_overlay.py` is a worked example over the raw
-spectra archived by resolved comparison runs (calibration-only and
-gate-blocked runs have no trajectory-block spectra). The architecture tests
-fail any figure module that imports experiment code.
-
-Standalone entry points:
+For a fresh navigation campaign, run development, pooled reach remeasurement, and
+the fiber and precision follow-ups in order. Freeze the design with the
+[reviewed requirements](rstlib/experiments/navigation_validation_requirements.json)
+before running validation on fresh seeds:
 
 ```bash
-python -m rstlib.analysis.manuscript_figures     # schematic manuscript figures
-python -m diagnostics.fisher_scaling.run         # Fisher-scaling bracket check
-python -m diagnostics.reanalyze_calibration ...  # re-derive calibration verdicts
+X_NAV_STAGE=development ./rst.sh navigation full --device cuda --foreground &&
+X_NAV_STAGE=reach ./rst.sh navigation full --device cuda --foreground &&
+X_NAV_STAGE=fiber ./rst.sh navigation full --device cuda --foreground &&
+X_NAV_STAGE=precision ./rst.sh navigation full --device cuda --foreground &&
+X_NAV_STAGE=freeze X_NAV_SET="navigation.development_dir=results/exp3_navigation_development_full/rnn navigation.requirements_file=rstlib/experiments/navigation_validation_requirements.json navigation.reviewed_requirements=true" \
+  ./rst.sh navigation full --device cuda --foreground &&
+X_NAV_STAGE=validation X_NAV_SET="navigation.frozen_file=results/exp3_navigation_freeze_full/rnn/frozen_navigation.json.gz" \
+  ./rst.sh navigation full --device cuda --foreground
 ```
 
-To render the disjoint power-pilot artifacts after that run:
+Analyze a saved validation run and draw the empirical Pareto front:
 
 ```bash
-X_POWER_PILOT=1 ./plot_all.sh exp1 full
+X_NAV_STAGE=validation ./plot_all.sh navigation full
+X_NAV_STAGE=pareto X_NAV_PARETO_PHASE=validation ./plot_all.sh navigation full
 ```
 
-## Tests
+See `./rst.sh --help` and `./plot_all.sh --help` for launcher options. Generated
+archives, figures, and logs are written under `results/` by default. Git ignores
+`results/`, `data/`, and `latex/`.
 
-```bash
-python -m unittest discover -s tests
-python -m unittest diagnostics.fisher_scaling.test_model
-```
+## Repository layout
 
-## Citation And License
+- `rst.sh` and `run.py` launch simulations.
+- `plot_all.sh` and `plot.py` analyze saved runs and generate figures.
+- `rstlib/` contains simulation, measurement, and analysis code.
+- `protocols/` contains experiment declarations. `diagnostics/` contains supplementary checks.
 
-Citation metadata is provided in `CITATION.cff`. The project is released under
-the MIT License; see `LICENSE`.
+Install the test runner with `python -m pip install pytest`, then run
+`python -m pytest -o pythonpath=tests tests`.
+
+See [CITATION.cff](CITATION.cff) for software citation metadata and
+[LICENSE](LICENSE) for the MIT license.

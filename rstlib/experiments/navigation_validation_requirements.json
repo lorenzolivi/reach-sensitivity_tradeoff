@@ -1,0 +1,64 @@
+{
+  "description": "Prospective navigation design for review before the validation command. Requirements use the pooled 49152-row instrument. Planning accuracies below are assumptions, not estimates guaranteed by ten development seeds.",
+  "requirements": [
+    {
+      "id": "comfortable",
+      "kind": "comfortable",
+      "minimum_horizon": 1780.0,
+      "minimum_stability": 0.17
+    },
+    {
+      "id": "interior",
+      "kind": "interior",
+      "minimum_horizon": 5620.0,
+      "minimum_stability": 0.19
+    },
+    {
+      "id": "near_envelope",
+      "kind": "near_envelope",
+      "minimum_horizon": 10000.0,
+      "minimum_stability": 0.19
+    },
+    {
+      "id": "infeasible",
+      "kind": "infeasible",
+      "minimum_horizon": 31600.0,
+      "minimum_stability": 0.4
+    }
+  ],
+  "power_review": {
+    "positive_resolved_accuracy": 0.85,
+    "negative_resolved_accuracy": 0.85,
+    "positive_unknown_fraction": 0.05,
+    "negative_unknown_fraction": 0.05
+  },
+  "protocol_amendment": {
+    "id": "stability_first_fiber_navigation",
+    "reviewed": true
+  },
+  "reach_amendment": {
+    "id": "pooled_three_history_reach_49152_ridge_1e4",
+    "reviewed": true,
+    "directory": "results/exp3_navigation_reach_full/rnn"
+  },
+  "followup_amendment": {
+    "id": "fiber_and_precision_validation_readiness",
+    "reviewed": true,
+    "fiber_directory": "results/exp3_navigation_fiber_full/rnn",
+    "precision_directory": "results/exp3_navigation_precision_full/rnn",
+    "admit_fiber_unconditionally": true,
+    "precision_scope": "development_negative_only"
+  },
+  "fiber_secondary": {
+    "id": "categorical_requested_prefix",
+    "reviewed": true
+  },
+  "interpretation": {
+    "continuous_secondary": "Retained with the original 0.01 score-loss allowance, including any failed comparison.",
+    "categorical_secondary": "Report both-realizations-attain counts and intervals, beta equivalence, stability retention, response improvement and continuous score cost separately; no new automatic joint-success threshold.",
+    "stability": "Fitted scalar Fisher coordinate; family adequacy accompanies every selected control.",
+    "lyapunov": "No crossing is located on this driven chart; no Lyapunov-selected comparator is declared.",
+    "followup_theory": "Mechanism and exchange calibrations are separate subsequent measurements and do not change the navigation primary test."
+  },
+  "power_planning_rationale": "Three distinct positive controls each attain their request in all ten development seeds. Plan for 85% class accuracy among resolved seeds and a 5% unknown allowance, giving 80.75% net accuracy and 1.2 expected unknowns per class at n=24. The positive class is the conjunction of all three requests; 85% is a class assumption, not a per-query rate. Small development banks leave substantial uncertainty. This is a prospective power scenario, not a significance guarantee."
+}

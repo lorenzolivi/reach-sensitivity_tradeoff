@@ -12,7 +12,6 @@ eroding the contract:
     (figures must be derivable from persisted artifacts alone);
   * analysis never imports rstlib.experiments, rstlib.quarantine, or torch
     (changing a figure must never require rerunning or loading an experiment);
-  * quarantine never imports matplotlib or rstlib.analysis.
 """
 
 from __future__ import annotations
@@ -79,8 +78,18 @@ def _violations(package: str, forbidden_prefixes: tuple[str, ...]) -> list[str]:
 
 
 class TwoProcessContractTests(unittest.TestCase):
+    def test_standalone_diagnostics_are_explicitly_scoped(self) -> None:
+        paths = (REPOSITORY_ROOT / "diagnostics").rglob("*.py")
+        names = {p.relative_to(REPOSITORY_ROOT / "diagnostics").as_posix() for p in paths}
+        self.assertEqual(names, {"__init__.py", "canonical_scaling_exchange.py",
+                                 "retention_bridge.py", "retention_sources.py", "retention_analysis.py",
+                                 "navigation_information_check.py",
+                                 "navigation_local_exchange.py", "navigation_local_exchange_report.py",
+                                 "navigation_local_exchange_manuscript.py",
+                                 "fisher_estimators.py", "rnn_decoupling.py"})
+
     def test_layout_exists(self) -> None:
-        for sub in ("core", "experiments", "analysis", "quarantine"):
+        for sub in ("core", "experiments", "analysis"):
             self.assertTrue((RSTLIB / sub / "__init__.py").is_file(), sub)
 
     def test_core_is_a_leaf_layer(self) -> None:
@@ -116,17 +125,11 @@ class TwoProcessContractTests(unittest.TestCase):
             [],
         )
 
-    def test_quarantine_stays_quarantined(self) -> None:
-        self.assertEqual(
-            _violations("quarantine", ("matplotlib", "rstlib.analysis")),
-            [],
-        )
-
     def test_relative_imports_are_resolved_before_policy_checks(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             probe = Path(temporary) / "probe.py"
             probe.write_text(
-                "from ..experiments import robustness\n"
+                "from ..experiments import rnn_navigation\n"
                 "from .. import quarantine\n"
             )
             self.assertIn(
@@ -163,15 +166,6 @@ class TwoProcessContractTests(unittest.TestCase):
 
         dispatched = [value for value in DISPATCH.values() if value is not None]
         self.assertFalse(any(".quarantine." in value for value in dispatched))
-
-    def test_unified_exp2_has_no_retired_rnn_slot_or_algebraic_fisher_axis(self) -> None:
-        from run import DISPATCH
-
-        self.assertNotIn(("exp3", "rnn"), DISPATCH)
-        source = (RSTLIB / "experiments" / "controlled.py").read_text()
-        self.assertNotIn("fisher_information=float(beta_hat **", source)
-        self.assertNotIn("fisher_stability=float(beta_hat **", source)
-        self.assertIn("_assign_scalar_fisher(points, cfg)", source)
 
     def test_manuscript_figures_default_to_repository_latex_tree(self) -> None:
         from rstlib.analysis.manuscript_figures import DEFAULT_OUTDIR

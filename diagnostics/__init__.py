@@ -1,1 +1,1 @@
-"""Independent numerical diagnostics for the manuscript."""
+"""Standalone Fisher-estimator checks and the autonomous trained-RNN diagnostic."""

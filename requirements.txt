@@ -1,9 +1,6 @@
-# Data generation uses NumPy; RNN modalities additionally require PyTorch.
-#
-# Analysis + plotting (plot.py / plot_all.sh) requires:
-matplotlib>=3.7
-numpy>=1.24          # also used by rstlib.core.io_utils.save_arrays for compressed .npz output
-torch>=2.0           # required for RNN modalities
-#
-# Full / DGX endpoint diagnostics may add pinned versions of:
-# scipy
+# Runtime dependencies verified in torch-2.10-py311 (Python 3.11).
+# Install the appropriate CUDA-enabled PyTorch build first on the DGX.
+matplotlib==3.10.8
+numpy==2.4.2
+scipy==1.17.0
+torch==2.10.0

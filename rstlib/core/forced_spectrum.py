@@ -15,6 +15,10 @@ import random
 from rstlib.core.math_utils import logit, matched_quantiles
 
 
+class UnresolvedSpectrumError(ValueError):
+    """Valid estimator configuration, but the observed tail is unidentifiable."""
+
+
 def truncated_pareto_quantile(
     u: float,
     beta: float,
@@ -206,13 +210,13 @@ def truncated_tail_pareto_beta_mle(
         if tau_min <= float(x) <= tau_max
     )
     if len(xs) < 4:
-        raise ValueError("need at least four samples inside the finite support")
+        raise UnresolvedSpectrumError("need at least four samples inside the finite support")
     count = max(3, int(math.ceil(len(xs) * tail_fraction)))
     count = min(count, len(xs) - 1)
     tail = xs[-count:]
     threshold = float(tail[0])
     if not threshold < tau_max:
-        raise ValueError("resolved tail has zero support width")
+        raise UnresolvedSpectrumError("resolved tail has zero support width")
     return _truncated_exponential_rate_mle(tail, threshold, tau_max)
 
 
@@ -249,3 +253,20 @@ def beta_estimator(
     raise ValueError(
         "beta estimator must be one of: hill, truncated_mle, truncated_tail_mle"
     )
+
+
+def beta_fit_diagnostic(samples: list[float], **kwargs) -> tuple[float, str]:
+    """Retain observations when a fit is unresolved; configuration errors raise.
+
+    The numerical beta floor remains a censored estimate, never a substitute
+    for a zero-width or otherwise unidentifiable tail.
+    """
+    if not samples or any(not math.isfinite(x) or x <= 0 for x in samples):
+        return float("nan"), "invalid_spectral_observations"
+    try:
+        value = float(beta_estimator(samples, **kwargs))
+    except UnresolvedSpectrumError as error:
+        return float("nan"), str(error)
+    if not math.isfinite(value):
+        return float("nan"), "nonfinite_beta_estimate"
+    return value, "floor_censored" if value <= 1e-12 else "resolved"

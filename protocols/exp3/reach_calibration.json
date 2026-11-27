@@ -1,0 +1,17 @@
+{
+  "contract": "navigation_reach_extension_protocol_v1",
+  "phase": "calibration",
+  "selection": {
+    "candidate_ids": ["k002_e000", "k002_e001", "k002_e002", "k001_e000", "k001_e001", "k002_e003"],
+    "seed_count": 3
+  },
+  "readout": {
+    "taus": [30, 100, 300, 1000, 1780, 3000, 5620, 10000, 17800, 31600, 56200, 100000],
+    "test_samples": 800000,
+    "test_replicates": 8,
+    "warmup_times": 4,
+    "history_times": 10
+  },
+  "calibration_evidence": null,
+  "notes": "Prospective coverage amendment on 25 November 2026, before any reach-extension measurements: eighteen saved development origins, three paired seeds at P1 (k002_e000), P2 (k002_e001), P3 (k002_e002), k001_e000, k001_e001 and k002_e003. The first twelve origins are already identified under the original instrument; the two added controls each supply one right-censored development case so the extension can be assessed where it is needed. Both endpoints of each selected-path comparison use the same extended instrument. Primary fitting N=49152, ridge=1e-4 and three histories remain fixed. Inspect remaining censoring, family diagnostics, uncertainty and timing before authorizing the matching supplementary measurements on the original validation cohort. This calibration does not qualify a whole-chart front or guarantee resolved reach."
+}

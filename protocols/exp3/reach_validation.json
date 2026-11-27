@@ -1,0 +1,20 @@
+{
+  "contract": "navigation_reach_extension_protocol_v1",
+  "phase": "validation",
+  "selection": {
+    "candidate_ids": ["k002_e000", "k002_e001", "k002_e002", "k001_e000", "k001_e001", "k002_e003"],
+    "seed_count": null
+  },
+  "readout": {
+    "taus": [30, 100, 300, 1000, 1780, 3000, 5620, 10000, 17800, 31600, 56200, 100000],
+    "test_samples": 800000,
+    "test_replicates": 8,
+    "warmup_times": 4,
+    "history_times": 10
+  },
+  "calibration_evidence": {
+    "summary": "../../results/exp3_navigation_reach_calibration_full/rnn/summary.json.gz",
+    "sha256": "f671d8ffa41bb702f6ddea987b010f1b6653058c856c4ec0bec4a6ef42e91c3f"
+  },
+  "notes": "Coverage fixed on 25 November 2026 after inspection of original validation censoring. Development calibration reviewed on 26 November, before extended validation measurements. All six controls use the calibrated recipe on all 24 original paired seeds. The 144 frozen-origin measurements supplement the registered endpoints. The five directed comparisons, reach and rate estimands, censoring rules and paired uncertainty procedure are fixed in the accompanying declaration: reach_validation_analysis.md SHA-256 059bc5452fceb02deaad483962c8ebea3eca3c4a39983e2788160139327e08cf."
+}

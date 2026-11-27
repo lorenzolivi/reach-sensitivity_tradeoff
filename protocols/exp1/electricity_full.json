@@ -1,0 +1,60 @@
+{
+  "data_identity": {
+    "manifest_sha256": "0e77e220fd2c54a157a25395714537b6cad5b9047f1cf5cd5543aab05813d1a9",
+    "prepared_sha256": "777713a92bbaed4bd236f4c1bdd9d54b53f98b3357c35d6a73f3641e91e9ccf9"
+  },
+  "dataset": "electricity",
+  "experiment": "exp1_decoupling",
+  "forecast_examples_per_score": 512,
+  "forecast_score_partition": "test",
+  "limitations": [
+    "The 32-seed planning calculation is assumption-based, not an electricity power estimate.",
+    "H64 is a fixed-architecture electricity replication; it is not the H1024 synthetic experiment.",
+    "No stationary-gain or temporal-reach claim; primary observation time and all missing outcomes remain fixed.",
+    "Forecast windows, neurons, controls and response times are not independent network replicates."
+  ],
+  "maximum_optimizer_updates": 2107392,
+  "no_automatic_retries": true,
+  "no_outcome_adaptation": true,
+  "overrides": {
+    "amplitudes": [
+      0.04,
+      0.08
+    ],
+    "batch_size": 4,
+    "bootstrap": 3000,
+    "control_values": [
+      0.003,
+      0.009,
+      0.027,
+      0.081
+    ],
+    "forecast_score_batches": 128,
+    "hidden_size": 64,
+    "measurement_snapshots": 4,
+    "measurement_steps": 8,
+    "primary_response_time": 800,
+    "probe_batch_size": 4,
+    "probe_scored_steps": 128,
+    "rayleigh_samples": 64,
+    "replicas": 32,
+    "response_times": [
+      200,
+      800,
+      2400
+    ],
+    "seed": 363609250,
+    "train_steps": 2048
+  },
+  "planned_networks": 128,
+  "primary_estimand": "Three predeclared paired endpoint directional contrasts at 800 optimizer updates and log-control kick 0.04; unchanged adverse-missing sign inference and Holm family.",
+  "profile": "full",
+  "reference_error": "Fixed training-only zero-forecast MSE; no final-test normalization or fitting.",
+  "schema_version": 1,
+  "scope": "Fixed-architecture finite-time mechanistic replication on electricity; 32 independent paired seeds, four controls. H64 retained from local development execution. Exp2 two-head task calibration does not establish Exp1 one-head adequacy.",
+  "spectral_partition": "probe",
+  "status": "declared_full_validation",
+  "task_score_role": "Ancillary 6-hour final-calendar forecast skill; no task-adequacy gate or claim of calibrated one-head forecast performance.",
+  "training_partition": "train",
+  "workflow_contract": "electricity_single_head_decoupling_validation_v1"
+}

@@ -1,0 +1,45 @@
+{
+  "id": "pooled_three_history_reach_49152_ridge_1e4",
+  "date": "2026-10-31",
+  "status": "adopted_before_bank_remeasurement_and_validation",
+  "reason": "Nine inspected development checkpoints demonstrated substantial readout sensitivity. Comparison-only nomination selected pooled_r0; independent check streams supported adoption.",
+  "diagnostic_scope": "Nine development checkpoints selected after inspecting outcomes, including known poor readouts; not a random or fresh-network confirmatory sample.",
+  "diagnostic_artifact_sha256": {
+    "exp2_readout_full/rnn/readout_identity.json.gz": "9722fb10082dacd7ae357761f3eaababb969342c2d2724955c8e050dbc91672b",
+    "exp2_readout_full/rnn/plan.json.gz": "483516d0fc3551ea370c14e7067185ead68c702c6c9cbea434826e3d6bb68cab",
+    "exp2_readout_full/rnn/summary.json.gz": "ae9485f1e993cf88260ac3b1a889f32ea83c9e9725f8ba56cdd0cabf443797e3",
+    "exp2_readout_full/rnn/results.json.gz": "f22b03775725e856283cf58e6bf5e9050b14dd15678033c774ada0b8e6c7fba9"
+  },
+  "recipe": {
+    "fitting_blocks": 3,
+    "rows_per_block": 16384,
+    "total_rows": 49152,
+    "ridge": 0.0001,
+    "intercept_penalized": false,
+    "score": "variance-normalized score of one pooled readout",
+    "taus": [
+      30,
+      100,
+      300,
+      1000,
+      1780,
+      3000,
+      5620,
+      10000,
+      17800,
+      31600
+    ],
+    "network_warmup": 100300,
+    "target_history": 300300,
+    "test_streams": 8,
+    "test_samples_per_stream": 200000
+  },
+  "ridge_decision": "Best tested, fixed; no further ridge selection on the remeasured bank.",
+  "stream_decision": "Fresh namespace 79700000; keyed by network seed and role, paired across controls. Remeasure all planned origins including the nine diagnostic cases; no reuse of selected diagnostic scores.",
+  "uncertainty": "Student t over 8 evaluation streams with Bonferroni across 10 lags, conditional on the pooled fit. Long-lag scores can remain unresolved; no interpolated horizon for qualification.",
+  "preservation": "Original bank_records and archives unchanged; separate reach stage, explicit verified importer, original reach fields and both provenance chains retained.",
+  "unchanged": "Training, physical chart, planned seeds, spectrum, Fisher proxy, response and Lyapunov measurements; failure and unknown accounting.",
+  "downstream": "Rebuild prediction bounds, front and fibers; choose new requirements and review power before validation. No old requirement values or fiber conclusions carried forward automatically.",
+  "scaling": "Original separate-fit scaling data are historical and cannot validate the pooled reach law. Any retained reach-law test requires a new pooled calibration with N equal to total rows and the three-history design stated.",
+  "manuscript": "No manuscript edits in this amendment; record both recipes and the inspected nine-checkpoint diagnostic when drafting results."
+}

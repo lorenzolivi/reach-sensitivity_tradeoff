@@ -1,0 +1,251 @@
+{
+  "calendar_design": {
+    "fit_selection": "development",
+    "fresh_task_evaluation": "test",
+    "spectra": "probe",
+    "test_access": "Only after protocol and fit nominations/budgets have been frozen; no test-driven tuning or adaptation.",
+    "training": "train",
+    "unused": "pilot"
+  },
+  "calibration": {
+    "architecture": "Retain H=64, batch=4, 2048 training updates before measurement and the calibrated response/acquisition schedule; increase seed replication and Monte Carlo precision, and prospectively extend the holding duration as specified below.",
+    "hold_extension": "Prospectively extend hold from 3 to 12 blocks of 64 updates (768 updates, about 3.84 actuator relaxation times), retaining the 512-update acquisition deadline. Total energy is 20*.08^2=.128; per-block slew and acquisition budget are unchanged. No response forecast beyond 512 updates is claimed.",
+    "source_assessment_path": "results/exp2_acquisition_maintenance_electricity_calibration/cap_amendment_assessment.json",
+    "source_assessment_sha256": "dcc51e52722df2231f6505b696460b85b0724fdc2c83ca31f9601ad38c5f673d"
+  },
+  "data_identity": {
+    "prepared_manifest_sha256": "0e77e220fd2c54a157a25395714537b6cad5b9047f1cf5cd5543aab05813d1a9",
+    "prepared_sha256": "777713a92bbaed4bd236f4c1bdd9d54b53f98b3357c35d6a73f3641e91e9ccf9"
+  },
+  "dataset": "electricity",
+  "declared_on": "2026-11-19",
+  "feasibility_rule": "require_both_nominations_before_fresh_evaluation",
+  "feasibility_scope": "After the complete eight-seed fit bank is frozen, halt as nomination_incomplete if either RSB or Fisher has no nominated control. Preserve all planned fresh cases as not_started; do not train fresh networks or access test scores. No automatic retry, refit or substitute control.",
+  "limitations": [
+    "No guaranteed power: 32 seeds are a fixed feasible replication budget, not an estimated 80% power claim.",
+    "Full results may retain unresolved nominations or endpoints; no replacement controls or outcome-driven extensions.",
+    "The tested model remains width 64; larger networks require separate calibration."
+  ],
+  "primary_inference": {
+    "alpha": 0.05,
+    "budget": "primary",
+    "contrast": "RSB controller-on minus Fisher controller-on",
+    "endpoint": "joint_success",
+    "minimum_resolved_pairs": 29,
+    "missingness": "Retain all planned pairs; exact two-sided discordance test must favor RSB under every assignment of unknown binary outcomes.",
+    "planned_seed_pairs": 32,
+    "sampling_unit": "Network seed; paired across controls and controller modes. Forecast windows and command blocks are not additional independent replicates.",
+    "supporting": [
+      "controller-on versus autonomous within each strategy",
+      "acquisition and hold components",
+      "24-hour task score",
+      "fit-selected secondary budget"
+    ],
+    "uncertainty": "Seed-level paired mean-difference bootstrap on resolved pairs, exact paired test and adverse-missingness sensitivity; arm probability intervals retain unknowns."
+  },
+  "profile": "full",
+  "schema_version": 1,
+  "scope": "Prospectively declared replication across fresh network seeds, conditional on one fixed electricity calendar and client panel; not independent datasets or a stationary-gain certificate.",
+  "settings": {
+    "actuator_dt": 1.0,
+    "actuator_log_margin": 0.02,
+    "actuator_tau_max": 10000.0,
+    "actuator_tau_min": 1.0,
+    "batch_size": 4,
+    "benchmark_control": 0.009,
+    "benchmark_updates": 200,
+    "benchmark_warmup_updates": 20,
+    "benchmark_widths": [
+      256,
+      1024,
+      2048
+    ],
+    "beta_fit_upper": 2.0,
+    "beta_resolution_floor": 0.02,
+    "blocks_per_phase": 8,
+    "bootstrap": 3000,
+    "calibration_seeds": 8,
+    "candidate_bank_only": false,
+    "command_beta_max": 0.95,
+    "command_block_steps": 64,
+    "command_hold_blocks": 12,
+    "command_kl": 0.05,
+    "command_rate_per_actuator_time": 0.08,
+    "command_separation_margin_kl": 0.0025,
+    "confidence": 0.95,
+    "control_values": [
+      0.003,
+      0.009,
+      0.027,
+      0.081
+    ],
+    "dataset": "electricity",
+    "diagnostic_burnin_multiplier": 10,
+    "disturbed_task_noninferiority_margin": 0.05,
+    "drift_width_act": 0.5,
+    "endpoint_log_offsets": [
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "energy_budget": 0.128,
+    "epsilon_kl": 0.01,
+    "epsilon_place": 0.01,
+    "eta_max": 0.12,
+    "eta_min": 0.0005,
+    "evaluation_batches": 128,
+    "evaluation_seeds": 32,
+    "family_ks_tolerance": 0.15,
+    "feedback_gain": 0.5,
+    "fisher_information_cap": 4.951380842873927,
+    "forecast_context_hours": 168,
+    "forecast_horizons": [
+      6,
+      24
+    ],
+    "forecast_score_hours": 168,
+    "frozen_settle_steps": 32,
+    "gain_convergence_tolerance": 0.3,
+    "gate_boundary_fraction": 0.01,
+    "gate_input_scale": 0.1,
+    "gate_recurrent_scale": 0.1,
+    "gate_tau_max": 120000.0,
+    "gradient_clip_max_norm": 1000000.0,
+    "hidden_size": 64,
+    "input_dim": 8,
+    "kappa_act": 0.0025,
+    "kernel_chunk_steps": 128,
+    "kernel_ridge": 0.001,
+    "kernel_taus": [
+      3.0,
+      6.0,
+      12.0
+    ],
+    "kernel_test_replicates": 3,
+    "kernel_test_samples": 256,
+    "kernel_threshold": 0.5,
+    "kernel_train_samples": 64,
+    "kernel_warmup_times": 10.0,
+    "learning_rate": 0.003,
+    "max_boundary_hit_fraction": 0.1,
+    "max_lambda_central_ratio": 100.0,
+    "max_log_step": 0.08,
+    "measurement_estimand": "all_neuron_tail_interval",
+    "measurement_snapshots": 4,
+    "measurement_steps": 8,
+    "measurement_support": "declared",
+    "measurement_tau_max": 120000.0,
+    "measurement_tau_min": 10.0,
+    "minimum_active_units": 16,
+    "minimum_cost_ratio": 2.0,
+    "minimum_evaluation_reliability_fraction": 0.9,
+    "minimum_evaluation_seeds": 29,
+    "minimum_preparation_fraction": 0.8,
+    "minimum_tail_units": 16,
+    "network_seed_stride": 50000,
+    "optimizer_rate_contract": "finite_positive_rates_spread_diagnostic",
+    "population_estimand": "all_neurons",
+    "prediction_margin_blocks": 1,
+    "preparation_bank": null,
+    "preparation_only": false,
+    "probe_batch_size": 4,
+    "probe_controls": [
+      0.003,
+      0.081
+    ],
+    "probe_log_step": 0.08,
+    "probe_max_mc_standard_error": 0.25,
+    "probe_networks": 1,
+    "probe_scored_steps": 128,
+    "probe_seed_offset": 410000,
+    "probe_settings": [
+      {
+        "ridge": 0.001,
+        "train_samples": 64,
+        "warmup_times": 10.0
+      },
+      {
+        "ridge": 0.001,
+        "train_samples": 128,
+        "warmup_times": 10.0
+      },
+      {
+        "ridge": 0.001,
+        "train_samples": 64,
+        "warmup_times": 30.0
+      },
+      {
+        "ridge": 0.1,
+        "train_samples": 64,
+        "warmup_times": 10.0
+      }
+    ],
+    "rayleigh_samples": 64,
+    "reach_lags": [
+      1,
+      4,
+      16,
+      64,
+      256
+    ],
+    "reach_primary_taus": [],
+    "reach_task_time_constant": 30.0,
+    "reach_test_samples": 128,
+    "reach_threshold": 0.5,
+    "reach_train_samples": 128,
+    "readout_batches": 2,
+    "readout_ridge": 0.001,
+    "real_evaluation_split": "test",
+    "real_probe_split": "probe",
+    "real_score_split": "development",
+    "real_train_split": "train",
+    "recurrent_scale": 0.7,
+    "response_aggregation": "median",
+    "response_evaluation_seeds": 32,
+    "response_requirements": [],
+    "response_times": [
+      32,
+      64,
+      128,
+      256,
+      512
+    ],
+    "scientific_interpretation": "offline_joint_review",
+    "scored_input_steps": 128,
+    "secondary_budget_multipliers": [
+      2.0,
+      4.0,
+      8.0
+    ],
+    "seed": 160305001,
+    "selection_seeds": 8,
+    "settle_steps": [
+      8,
+      16
+    ],
+    "sham_kick_log_step": 1e-06,
+    "sham_phases": [
+      "validation"
+    ],
+    "stationarity_ks_tolerance": 0.05,
+    "steerability_floor": 0.04,
+    "tail_bootstrap": 400,
+    "task_burnin_times": 10.0,
+    "task_diagnostics": true,
+    "task_min_score": 0.5,
+    "task_noninferiority_margin": 0.05,
+    "task_retention_margin": 0.05,
+    "task_time_constant": 3.0,
+    "tau_init_max": 1000.0,
+    "train_steps": 2016,
+    "training_safeguard_contract": "bounded_transport_emergency_global_l2",
+    "transition_turnover_threshold": 0.2,
+    "upper_beta_margin": 0.2,
+    "validation_probe_scale": 0.5,
+    "weight_decay": 0.01,
+    "zeta_star_act": -3.1073040492110957
+  },
+  "status": "declared",
+  "workflow_contract": "electricity_acquisition_hold_full_v1"
+}
