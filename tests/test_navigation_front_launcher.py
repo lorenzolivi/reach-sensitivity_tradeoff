@@ -53,7 +53,7 @@ class NavigationFrontLauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             result = self.launch(root, X_NAV_PARETO_PHASE="validation",
-                                 X_NAV_PARETO_EXPORT="1", X_NAV_PARETO_REPLICATES="3000",
+                                 X_NAV_REGISTERED_ONLY="1", X_NAV_PARETO_EXPORT="1", X_NAV_PARETO_REPLICATES="3000",
                                  DPI="450", FAKE_EXIT="7")
             self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
             args = self.calls(root)[0]
@@ -67,11 +67,28 @@ class NavigationFrontLauncherTests(unittest.TestCase):
                           (root / "plot_exp3_pareto_front_validation_full.log").read_text())
             self.assertFalse((root / "plot_exp3_pareto_front_development_full.log").exists())
 
+    def test_full_validation_front_uses_only_the_uniform_instrument(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = self.launch(root, X_NAV_PARETO_PHASE="validation")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.calls(root), [["-m", "scripts.navigation_validation_workflow",
+                "plot", "--results-root", str(root), "--dpi", "600"]])
+
+    def test_full_uniform_export_uses_saved_publication_workflow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = self.launch(root, X_NAV_PARETO_PHASE="validation", X_NAV_PARETO_EXPORT="1")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.calls(root), [["-m", "scripts.navigation_validation_workflow",
+                "plot", "--export-manuscript", "--results-root", str(root), "--dpi", "600"]])
+
     def test_wrong_phase_export_or_stage_is_rejected_before_dispatch(self):
         cases = [
             dict(X_NAV_PARETO_PHASE="pilot"),
             dict(X_NAV_PARETO_EXPORT="yes"),
             dict(profile="smoke", X_NAV_PARETO_EXPORT="1"),
+            dict(X_NAV_PARETO_PHASE="validation", X_NAV_PARETO_REPLICATES="1000"),
             dict(X_NAV_STAGE="validation", X_NAV_PARETO_PHASE="validation"),
             dict(X_NAV_STAGE="plan", X_NAV_PARETO_REPLICATES="1000"),
             dict(command="exp1"),

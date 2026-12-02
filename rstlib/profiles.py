@@ -147,27 +147,6 @@ for profile, full in ((SMOKE, False), (FULL, True)):
         transition_turnover_threshold=0.2,
     )
 
-# Dataset-specific development starts afresh; these are not calibrated margins.
-ELECTRICITY_TASK = {
-    "dataset": "electricity", "data_path": "data/electricity.npz", "input_dim": 8,
-    "real_train_split": "train", "real_probe_split": "probe",
-    "real_score_split": "development", "real_evaluation_split": "test",
-    "forecast_horizons": [6, 24], "forecast_context_hours": 168,
-    "forecast_score_hours": 168,
-}
-
-
-def apply_dataset(config: dict, section: str, dataset: str) -> None:
-    """Apply real-task defaults before explicit CLI overrides, never legacy calibration."""
-    if dataset == "synthetic":
-        config[section]["dataset"] = dataset
-        return
-    if dataset != "electricity" or section != "rnn_arm":
-        raise ValueError("unsupported experiment dataset")
-    config[section].update(copy.deepcopy(ELECTRICITY_TASK))
-    config[section]["seed"] = (int(config[section].get("seed", config["profile"]["seed"]))
-                               + 60000000)
-
 # Experiment 3 starts with a plan. Selection requirements are frozen after
 # development, before validation.
 for profile, full in ((SMOKE, False), (FULL, True)):

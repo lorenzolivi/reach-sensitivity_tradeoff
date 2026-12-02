@@ -160,7 +160,7 @@ def _edges(controls, front):
     return edges
 
 
-def analyze(records, front, window, *, replicates=2000, seed=901110):
+def analyze(records, front, window, *, replicates=2000, seed=901110, comparisons=None):
     """Analyze fixed control neighbors with paired seed/stream uncertainty.
 
     ``records`` are merged navigation bank records. All controls and the union
@@ -269,7 +269,8 @@ def analyze(records, front, window, *, replicates=2000, seed=901110):
         controls.append(row)
         prepared[cid] = dict(beta=beta, stability=stability, logb=logb, logs=logs, point=point, nested=nested)
     contrasts, seed_pairs = [], []
-    for edge in _edges(controls, set(front)):
+    edges = _edges(controls, set(front)) if comparisons is None else comparisons
+    for edge in edges:
         a, b = prepared[edge["first_control"]], prepared[edge["second_control"]]
         ap, bp = a["point"], b["point"]
         db, ds = b["logb"]-a["logb"], b["logs"]-a["logs"]
@@ -395,7 +396,8 @@ def analyze(records, front, window, *, replicates=2000, seed=901110):
                     n_front_edges=sum(e["front_pair"] for e in contrasts),
                     window=list(window), stability_floor=floor, taus=taus, threshold=threshold,
                     n_streams=nstreams, bootstrap_replicates=replicates, bootstrap_seed=seed,
-                    graph="adjacent increasing diffusion at fixed drift and adjacent increasing drift at fixed diffusion; no outcome selection",
+                    graph=("adjacent increasing diffusion at fixed drift and adjacent increasing drift at fixed diffusion; no outcome selection"
+                           if comparisons is None else "explicit directed comparisons supplied by the analysis protocol"),
                     primary_horizon="archived linear-score/log-lag crossing only when no later passing lag; nonmonotone prefixes retain grid brackets",
                     bootstrap="global whole-seed draws; whole evaluation-stream indices shared across all controls and lags per sampled seed occurrence",
                     uncertainty_scope="training-seed and available test-stream variation conditional on the saved fitted readouts; excludes readout-fitting variation",

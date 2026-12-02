@@ -167,6 +167,8 @@ def analyze(root, experiment, dpi=600, paper_dir=None):
         raise ValueError("publication figures require at least 400 dpi")
     cfg_path = root/"resolved_config.json"
     cfg = json.loads(cfg_path.read_text())
+    if cfg.get("dataset", "synthetic") != "synthetic":
+        raise ValueError("spectral-regime analysis requires a synthetic archive")
     records, table_path = archive_records(root, experiment, cfg)
     lower, upper = cfg["tau_min"], cfg["tau_max"]
     tail_grid = np.geomspace(lower, upper, 241)

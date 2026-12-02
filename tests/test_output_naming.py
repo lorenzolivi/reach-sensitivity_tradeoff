@@ -2,7 +2,6 @@
 from argparse import Namespace
 import contextlib
 import io
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -16,68 +15,18 @@ from rstlib.core import io_utils
 
 def test_active_maintenance_names_follow_paper_numbering_and_navigation():
     assert experiment_run_name("exp1", "smoke", rnn_arm=True) == "exp2_acquisition_maintenance_smoke"
-    assert experiment_run_name("exp1", "full", rnn_arm=True, dataset="electricity") == (
-        "exp2_acquisition_maintenance_electricity_full")
     assert experiment_run_name("exp2", "full", navigation_stage="validation") == "exp3_navigation_validation_full"
 
 
-def test_task_dataset_and_profile_names_do_not_collide():
+def test_task_and_profile_names_do_not_collide():
     names = set()
-    for dataset in ("synthetic", "electricity"):
-        for profile in ("smoke", "full"):
-            suffix = "_electricity" if dataset == "electricity" else ""
-            decoupling = decoupling_run_name(profile, dataset)
-            maintenance = experiment_run_name("exp1", profile, rnn_arm=True, dataset=dataset)
-            assert decoupling == f"exp1_decoupling{suffix}_{profile}"
-            assert maintenance == f"exp2_acquisition_maintenance{suffix}_{profile}"
-            names.update((decoupling, maintenance))
-    assert len(names) == 8
-
-
-@pytest.mark.parametrize("preflight", [False, True])
-def test_decoupling_electricity_cli_routes_to_its_own_dataset_and_role(tmp_path, preflight):
-    cfg = dict(diagnostic.configuration("smoke"), dataset="electricity")
-    expected = tmp_path / "results" / ("exp1_decoupling_electricity_preflight" if preflight else "exp1_decoupling_electricity_smoke")
-    with patch.object(diagnostic, "ROOT", tmp_path), \
-            patch.object(diagnostic, "configuration", return_value=cfg) as configure, \
-            patch.object(diagnostic, "run") as run, \
-            patch("rstlib.analysis.plot_rnn_decoupling.analyze") as analyze:
-        diagnostic.main(["--dataset", "electricity", *(["--preflight"] if preflight else [])])
-    assert configure.call_args.kwargs["dataset"] == "electricity"
-    assert configure.call_args.kwargs["preflight"] is preflight
-    run.assert_called_once_with(cfg, expected)
-    analyze.assert_called_once_with(expected)
-
-
-@pytest.mark.parametrize("dataset_args", [["--dataset", "electricity"], ["--set", "rnn_arm.dataset=electricity"]])
-@pytest.mark.parametrize("preflight", [False, True])
-def test_maintenance_electricity_routes_independently_from_synthetic(tmp_path, monkeypatch, dataset_args, preflight):
-    import run
-    monkeypatch.setattr("sys.argv", ["run.py", "--experiment", "exp1", "--profile", "smoke",
-                                    "--output-root", str(tmp_path), *dataset_args, *(["--preflight"] if preflight else [])])
-    runtime = SimpleNamespace(run=Mock(return_value={}), resolved_config=lambda cfg: cfg["rnn_arm"])
-    with patch.object(run.importlib, "import_module", return_value=runtime) as loader:
-        run.main()
-    loader.assert_called_once_with("rstlib.experiments.rnn_response_electricity")
-    cfg = runtime.run.call_args.kwargs["config"]["rnn_arm"]
-    assert cfg["dataset"] == "electricity" and cfg["input_dim"] == 8
-    assert cfg["forecast_horizons"] == [6, 24]
-    role = "preflight" if preflight else "smoke"
-    assert runtime.run.call_args.kwargs["output_dir"] == tmp_path / f"exp2_acquisition_maintenance_electricity_{role}/rnn"
-
-
-@pytest.mark.parametrize("preflight", [False, True])
-def test_electricity_analysis_uses_dedicated_reader_without_navigation_dispatch(tmp_path, preflight):
-    args = _plot_args(tmp_path)
-    args.dataset, args.preflight = "electricity", preflight
-    role = "preflight" if preflight else "smoke"
-    archive = tmp_path / f"exp2_acquisition_maintenance_electricity_{role}/rnn"
-    archive.mkdir(parents=True)
-    reader = SimpleNamespace(plot=Mock(return_value=[]))
-    with patch.object(plot, "parse_args", return_value=args), patch.object(plot.importlib, "import_module", return_value=reader) as loader:
-        plot.main()
-    loader.assert_called_once_with("rstlib.analysis.plot_rnn_response_electricity")
-    reader.plot.assert_called_once_with(archive, archive, None)
+    for profile in ("smoke", "full"):
+        decoupling = decoupling_run_name(profile, "synthetic")
+        maintenance = experiment_run_name("exp1", profile, rnn_arm=True)
+        assert decoupling == f"exp1_decoupling_{profile}"
+        assert maintenance == f"exp2_acquisition_maintenance_{profile}"
+        names.update((decoupling, maintenance))
+    assert len(names) == 4
 
 
 @pytest.mark.parametrize("profile", ["smoke", "full"])

@@ -23,11 +23,10 @@ from typing import Iterable, Mapping, Any
 
 
 def decoupling_run_name(profile: str, dataset: str = "synthetic") -> str:
-    """Name paper Exp1 outputs; a dataset name does not enable its adapter."""
-    if profile not in {"smoke", "full"} or dataset not in {"synthetic", "electricity"}:
+    """Name paper Exp1 outputs for the synthetic task."""
+    if profile not in {"smoke", "full"} or dataset != "synthetic":
         raise ValueError("decoupling outputs require a supported dataset and smoke/full profile")
-    suffix = "_electricity" if dataset == "electricity" else ""
-    return f"exp1_decoupling{suffix}_{profile}"
+    return f"exp1_decoupling_{profile}"
 
 
 def experiment_run_name(
@@ -59,9 +58,8 @@ def experiment_run_name(
                         rnn_candidate_bank, rnn_benchmark, rnn_preparation, rnn_probe))):
             raise ValueError("physical navigation requires a separate synthetic Exp2 stage")
         return f"exp3_navigation_{navigation_stage}_{profile}"
-    if dataset not in {"synthetic", "electricity"} or (dataset != "synthetic" and experiment not in {"exp1", "exp2"}):
-        raise ValueError("dataset routes support Exp1 and Exp2 electricity")
-    prefix = f"{experiment}_electricity" if dataset == "electricity" else experiment
+    if dataset != "synthetic":
+        raise ValueError("unsupported experiment dataset")
     if rnn_probe and (not rnn_arm or rnn_candidate_bank or rnn_benchmark or rnn_preparation):
         raise ValueError("RNN probe qualification is separate from benchmark, bank and preparation roles")
     if rnn_preparation and (not rnn_arm or rnn_candidate_bank or rnn_benchmark):
@@ -74,21 +72,16 @@ def experiment_run_name(
         if experiment != "exp1" or calibration_only or power_pilot or mechanism_pilot:
             raise ValueError("bounded RNN arm is a separate Exp1 run role")
         if rnn_benchmark:
-            if dataset != "synthetic":
-                raise ValueError("the registered device benchmark is synthetic only")
             return f"exp1_rnn_benchmark_{profile}"
         if rnn_probe:
-            if dataset != "synthetic":
-                raise ValueError("the kernel-memory probe qualification is synthetic only")
             return f"exp1_rnn_probe_{profile}"
         if rnn_preparation:
-            return f"{prefix}_rnn_preparation_{profile}"
+            return f"{experiment}_rnn_preparation_{profile}"
         if rnn_candidate_bank:
-            return f"{prefix}_rnn_bank_{profile}"
-        dataset_suffix = "_electricity" if dataset == "electricity" else ""
-        return f"exp2_acquisition_maintenance{dataset_suffix}_{profile}"
+            return f"{experiment}_rnn_bank_{profile}"
+        return f"exp2_acquisition_maintenance_{profile}"
     if mechanism_pilot:
-        if experiment != "exp1" or dataset != "synthetic" or calibration_only or power_pilot:
+        if experiment != "exp1" or calibration_only or power_pilot:
             raise ValueError("mechanism pilot is a separate synthetic Exp1 run role")
         return f"exp1_mechanism_{profile}"
     if calibration_only and power_pilot:
@@ -98,10 +91,10 @@ def experiment_run_name(
     if power_pilot and profile != "full":
         raise ValueError("the Experiment 1 power pilot requires the full profile")
     if calibration_only:
-        return f"{prefix}_calibration_{profile}"
+        return f"{experiment}_calibration_{profile}"
     if power_pilot:
-        return f"{prefix}_power_pilot_{profile}"
-    return f"{prefix}_{profile}"
+        return f"{experiment}_power_pilot_{profile}"
+    return f"{experiment}_{profile}"
 
 
 def resolve_navigation_run(results_root, stage: str, profile: str) -> Path:

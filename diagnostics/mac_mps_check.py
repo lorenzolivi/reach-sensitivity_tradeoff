@@ -1,8 +1,7 @@
 """A tiny, explicit MPS compatibility check of the shared synthetic RNN path.
 
 Seven optimizer updates exercise forward/backward, AdamW, the actuator, four
-spectral snapshots, task scoring, and independent clone updates. This is not a
-paper experiment, electricity qualification, or a full-workload speed estimate.
+spectral snapshots, task scoring, and independent clone updates.
 The small fixed workload is intended to take seconds, but has no wall-time
 guarantee: first-use backend initialization and host scheduling are variable.
 """
@@ -192,7 +191,7 @@ def run(output_dir):
             hidden_size=cfg["hidden_size"], batch_size=cfg["batch_size"],
             training_sequence_steps=cfg["task_design"]["burnin_input_steps"] + cfg["scored_input_steps"],
             spectral_snapshots=cfg["measurement_snapshots"], task_score_batches=cfg["evaluation_batches"]),
-        scope="MPS execution compatibility only; no paper campaign, electricity validation, statistical claim or full-runtime projection",
+        scope="MPS execution compatibility for the fixed synthetic workload",
         cpu_fallback=False, output_directory=str(output))
     path = output / REPORT_NAME
     _write_report(path, report)

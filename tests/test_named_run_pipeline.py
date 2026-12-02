@@ -41,45 +41,53 @@ def calls(env):
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
-@pytest.mark.parametrize("task,internal", [("decoupling", "decoupling"), ("maintenance", "maintenance")])
-@pytest.mark.parametrize("dataset", ["synthetic", "electricity"])
-def test_named_generation_is_separate_from_plotting(tmp_path, task, internal, dataset):
+@pytest.mark.parametrize("registered_only,expected_calls", [(False, 2), (True, 1)])
+def test_full_validation_runs_publication_followup_after_registered_stage(tmp_path, registered_only, expected_calls):
     env = environment(tmp_path)
-    result = invoke(env, task, "full", "--dataset", dataset, "--device", "cpu", "--foreground")
+    env["X_NAV_STAGE"] = "validation"
+    if registered_only:
+        env["X_NAV_REGISTERED_ONLY"] = "1"
+    result = invoke(env, "navigation", "full", "--foreground", "--device", "cuda")
+    assert result.returncode == 0, result.stdout + result.stderr
+    invoked = calls(env)
+    assert len(invoked) == expected_calls
+    assert "navigation.stage=validation" in invoked[0]
+    if not registered_only:
+        assert invoked[1] == ["-m", "scripts.navigation_validation_workflow", "finish",
+                              "--results-root", env["RESULTS_DIR"], "--device", "cuda"]
+
+
+@pytest.mark.parametrize("task,internal", [("decoupling", "decoupling"), ("maintenance", "maintenance")])
+def test_named_generation_is_separate_from_plotting(tmp_path, task, internal):
+    env = environment(tmp_path)
+    result = invoke(env, task, "full", "--dataset", "synthetic", "--device", "cpu", "--foreground")
     assert result.returncode == 0, result.stdout + result.stderr
     executed = [c for c in calls(env) if "--plan-only" not in c]
     assert len(executed) == 1
     assert Path(executed[0][0]).name == "run.py"
     assert executed[0][executed[0].index("--experiment") + 1] == internal
-    assert executed[0][executed[0].index("--dataset") + 1] == dataset
+    assert executed[0][executed[0].index("--dataset") + 1] == "synthetic"
     assert "--device" in executed[0] if task == "decoupling" else "rnn_arm.device=cpu" in executed[0]
 
 
-def test_plan_only_does_not_create_results_or_log(tmp_path):
+@pytest.mark.parametrize("task", ["decoupling", "maintenance"])
+def test_plan_only_does_not_create_results_or_log(tmp_path, task):
     env = environment(tmp_path)
-    result = invoke(env, "all", "full", "--dataset", "electricity", "--device", "cuda", "--plan-only")
+    result = invoke(env, task, "full", "--dataset", "synthetic", "--device", "cuda", "--plan-only")
     assert result.returncode == 0, result.stdout + result.stderr
     assert not Path(env["RESULTS_DIR"]).exists()
-    assert len(calls(env)) == 2
+    assert len(calls(env)) == 1
     assert all("--plan-only" in call for call in calls(env))
 
 
-def test_all_checks_second_destination_before_running_first(tmp_path):
+def test_named_task_checks_destination_before_running(tmp_path):
     env = environment(tmp_path)
     env["FAIL_PLAN_TASK"] = "maintenance"
-    result = invoke(env, "all", "full", "--dataset", "electricity", "--foreground")
+    result = invoke(env, "maintenance", "full", "--dataset", "synthetic", "--foreground")
     assert result.returncode == 7, result.stdout + result.stderr
     assert not Path(env["RESULTS_DIR"]).exists()
-    assert len(calls(env)) == 2
+    assert len(calls(env)) == 1
     assert all("--plan-only" in call for call in calls(env))
-
-
-def test_electricity_all_runs_only_the_two_supported_experiments(tmp_path):
-    env = environment(tmp_path)
-    result = invoke(env, "all", "full", "--dataset", "electricity", "--foreground")
-    assert result.returncode == 0, result.stdout + result.stderr
-    executed = [c for c in calls(env) if "--plan-only" not in c]
-    assert [c[c.index("--experiment") + 1] for c in executed] == ["decoupling", "maintenance"]
 
 
 def test_synthetic_all_includes_decoupling_maintenance_and_navigation(tmp_path):
@@ -98,8 +106,11 @@ def test_synthetic_all_includes_decoupling_maintenance_and_navigation(tmp_path):
     (["maintenance", "full", "--dataset"], {}),
     (["navigation", "full", "--plan-only"], {}),
     (["maintenance", "full", "--device", "cpu"], {"X_RNN_SET": "rnn_arm.device=cuda"}),
-    (["maintenance", "full", "--dataset", "electricity", "--data-path", "/tmp/a.npz"],
-     {"X_RNN_SET": "rnn_arm.data_path=/tmp/b.npz"}),
+    (["maintenance", "smoke"], {"X_DATASET": "electricity"}),
+    (["maintenance", "smoke"], {"X_ELECTRICITY_PREFLIGHT": "1"}),
+    (["all", "smoke"], {"X_RNN_SET": "rnn_arm.data_path=old.npz"}),
+    (["all", "smoke"], {"X_RNN_SET": "rnn_arm.electricity_preflight=true"}),
+    (["all", "smoke", "--plan-only"], {}),
 ])
 def test_unsupported_or_conflicting_requests_fail_before_writes(tmp_path, args, extra):
     env = environment(tmp_path)
@@ -112,9 +123,9 @@ def test_unsupported_or_conflicting_requests_fail_before_writes(tmp_path, args, 
 
 def test_named_background_keeps_dataset_device_and_generation_only(tmp_path):
     env = environment(tmp_path)
-    result = invoke(env, "maintenance", "full", "--dataset", "electricity", "--device", "cuda")
+    result = invoke(env, "maintenance", "full", "--dataset", "synthetic", "--device", "cuda")
     assert result.returncode == 0, result.stdout + result.stderr
-    log = Path(env["RESULTS_DIR"]) / "rst_exp2_acquisition_maintenance_electricity_full.log"
+    log = Path(env["RESULTS_DIR"]) / "rst_exp2_acquisition_maintenance_full.log"
     pid = log.with_suffix(".pid")
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
@@ -127,24 +138,14 @@ def test_named_background_keeps_dataset_device_and_generation_only(tmp_path):
     assert len(executed) == 1
     assert executed[0][executed[0].index("--experiment") + 1] == "maintenance"
     assert "rnn_arm.device=cuda" in executed[0]
-    assert executed[0][executed[0].index("--dataset") + 1] == "electricity"
-
-
-def test_data_path_with_spaces_is_one_argument(tmp_path):
-    env = environment(tmp_path)
-    path = str(tmp_path / "prepared data" / "electricity.npz")
-    result = invoke(env, "decoupling", "--dataset", "electricity", "--data-path", path, "--plan-only")
-    assert result.returncode == 0, result.stdout + result.stderr
-    call, = calls(env)
-    assert call[call.index("--data-path") + 1] == path
-    assert call[call.index("--profile") + 1] == "smoke"
+    assert executed[0][executed[0].index("--dataset") + 1] == "synthetic"
 
 
 @pytest.mark.parametrize("script", ["rst.sh", "plot_all.sh"])
 def test_options_without_positional_profile_preserve_inherited_profile(tmp_path, script):
     env = environment(tmp_path)
     env.update(PROFILE="full", FOREGROUND="1")
-    result = subprocess.run(["bash", str(ROOT / script), "maintenance", "--dataset", "electricity"],
+    result = subprocess.run(["bash", str(ROOT / script), "maintenance", "--dataset", "synthetic"],
                             cwd=ROOT, env=env, text=True, capture_output=True, timeout=15)
     assert result.returncode == 0, result.stdout + result.stderr
     assert all(c[c.index("--profile") + 1] == "full" for c in calls(env))

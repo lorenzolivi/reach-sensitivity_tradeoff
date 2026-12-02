@@ -68,22 +68,18 @@ class LauncherContractTests(unittest.TestCase):
                 self.assertEqual(text.count("workload stdout:"), 1)
 
     def test_foreground_full_logs_follow_dataset_and_role(self) -> None:
-        for script, prefix, dataset in (("rst.sh", "rst", "synthetic"),
-                                       ("rst.sh", "rst", "electricity"),
-                                       ("plot_all.sh", "plot", "synthetic"),
-                                       ("plot_all.sh", "plot", "electricity")):
-            with self.subTest(script=script, dataset=dataset), tempfile.TemporaryDirectory() as temp:
+        for script, prefix in (("rst.sh", "rst"), ("plot_all.sh", "plot")):
+            with self.subTest(script=script), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                env = self.logging_environment(root, FOREGROUND="1", X_RNN_ARM="1", X_DATASET=dataset)
+                env = self.logging_environment(root, FOREGROUND="1", X_RNN_ARM="1", X_DATASET="synthetic")
                 completed = subprocess.run(["bash", str(ROOT / script), "exp1", "full"],
                                            cwd=ROOT, env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-                suffix = "_electricity" if dataset == "electricity" else ""
-                log = root / "results" / f"{prefix}_exp2_acquisition_maintenance{suffix}_full.log"
+                log = root / "results" / f"{prefix}_exp2_acquisition_maintenance_full.log"
                 self.assertIn("[done]", log.read_text())
                 self.assertFalse(list((root / "results").glob("*.pid")))
 
-    def test_electricity_full_override_or_conflicting_dataset_fails_before_outputs(self) -> None:
+    def test_retired_dataset_fails_before_outputs(self) -> None:
         for profile, overrides in (("full", {"X_DATASET": "electricity", "X_RNN_SET": "rnn_arm.hidden_size=2048"}), ("smoke", {"X_RNN_SET": "rnn_arm.dataset=electricity"})):
             with self.subTest(overrides=overrides), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
@@ -91,7 +87,7 @@ class LauncherContractTests(unittest.TestCase):
                 completed = subprocess.run(["bash", str(ROOT / "rst.sh"), "exp1", profile],
                                            cwd=ROOT, env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(completed.returncode, 2)
-                self.assertRegex(completed.stderr, "declared protocol|conflicts")
+                self.assertRegex(completed.stderr, "dataset|synthetic")
                 self.assertNotIn("workload stdout", completed.stdout)
                 self.assertFalse((root / "results").exists())
 

@@ -47,8 +47,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--modality", default="rnn", choices=("rnn",))
     p.add_argument("--profile", default="smoke", choices=("smoke", "full"))
     p.add_argument("--results-root", default="results")
-    p.add_argument("--dataset", default="synthetic", choices=("synthetic", "electricity"))
-    p.add_argument("--preflight", action="store_true", help="Analyze the separate electricity preflight archive.")
+    p.add_argument("--dataset", default="synthetic", choices=("synthetic",))
     p.add_argument("--decoupling-source", type=Path,
                    help="Select an explicit saved decoupling archive when several exist.")
     p.add_argument("--run-role", default="standard", choices=("standard", "rnn_arm"),
@@ -60,22 +59,21 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def resolve_decoupling_run(results_root, profile, dataset, *, preflight=False, source=None):
+def resolve_decoupling_run(results_root, profile, dataset, *, source=None):
     """Find one physical saved bank without choosing between distinct archives."""
     if source is not None:
         selected = Path(source)
         if not (selected / "windows.csv").is_file():
             raise ValueError(f"decoupling source has no windows.csv: {selected}")
         return selected.resolve()
-    role = "preflight" if preflight else profile
-    canonical = decoupling_run_name(profile, dataset).removesuffix(f"_{profile}") + f"_{role}"
+    canonical = decoupling_run_name(profile, dataset)
     legacy = canonical.replace("exp1_decoupling", "rnn_decoupling", 1)
     root = Path(results_root)
     candidates = [root / canonical, *root.glob(f"{canonical}_*"), *root.glob(f"{legacy}_*")]
     archives = {candidate.resolve() for candidate in candidates if (candidate / "windows.csv").is_file()}
     if len(archives) != 1:
         raise ValueError(
-            f"found {len(archives)} decoupling {dataset}/{role} archives; "
+            f"found {len(archives)} decoupling {dataset}/{profile} archives; "
             "set --decoupling-source or X_DECOUPLING_SOURCE to the intended run directory"
         )
     return archives.pop()
@@ -111,9 +109,6 @@ def main() -> None:
     key = (args.experiment, args.modality)
     navigation = args.experiment == "exp2"
     decoupling = args.experiment == "exp0"
-    preflight = getattr(args, "preflight", False)
-    if preflight and (navigation or args.dataset != "electricity" or args.profile != "smoke"):
-        raise SystemExit("--preflight requires decoupling or maintenance electricity smoke")
     if (navigation or decoupling) and args.run_role != "standard":
         raise SystemExit("--run-role rnn_arm applies to maintenance (historical exp1) only")
     if args.dpi is not None and args.dpi <= 0:
@@ -126,16 +121,13 @@ def main() -> None:
             raise SystemExit("decoupling uses fixed figure resolutions; --dpi applies to maintenance/navigation")
         try:
             run_dir = resolve_decoupling_run(
-                args.results_root, args.profile, args.dataset, preflight=preflight,
+                args.results_root, args.profile, args.dataset,
                 source=source or os.environ.get("X_DECOUPLING_SOURCE"),
             )
         except ValueError as error:
             raise SystemExit(str(error)) from error
         module = importlib.import_module("rstlib.analysis.plot_rnn_decoupling")
-        arguments = [str(run_dir), "--dataset", args.dataset]
-        if args.dataset == "synthetic":
-            arguments.append("--all-neurons")
-        module.main(arguments)
+        module.main([str(run_dir), "--dataset", args.dataset, "--all-neurons"])
         return
     try:
         run_name = experiment_run_name(
@@ -145,8 +137,6 @@ def main() -> None:
         )
     except ValueError as error:
         raise SystemExit(str(error)) from error
-    if preflight:
-        run_name = run_name.removesuffix("_smoke") + "_preflight"
     run_dir = Path(args.results_root) / run_name / args.modality
     if navigation:
         try:
@@ -157,28 +147,23 @@ def main() -> None:
         # Imported archives may still use the historical command numbering.
         # Selecting between two distinct banks requires moving the unintended
         # one out of this results root, never silently choosing newer spelling.
-        legacy_prefix = "exp1_electricity_rnn" if args.dataset == "electricity" else "exp1_rnn"
-        legacy = Path(args.results_root) / f"{legacy_prefix}_{args.profile}" / args.modality
-        if not preflight and run_dir.exists() and legacy.exists() and run_dir.resolve() != legacy.resolve():
+        legacy = Path(args.results_root) / f"exp1_rnn_{args.profile}" / args.modality
+        if run_dir.exists() and legacy.exists() and run_dir.resolve() != legacy.resolve():
             raise SystemExit(f"ambiguous maintenance archives: {run_dir} and {legacy}; use a results root containing only the intended bank")
-        if not preflight and not run_dir.exists() and legacy.exists():
+        if not run_dir.exists() and legacy.exists():
             run_dir = legacy
     if not run_dir.exists():
         print(f"[skip] no artifacts at {run_dir}; run rst.sh first")
         return
-    module_path = PLOTTERS[key]
-    if not navigation and args.dataset == "electricity":
-        module_path = ("rstlib.analysis.plot_rnn_response_electricity_full" if args.profile == "full"
-                       else "rstlib.analysis.plot_rnn_response_electricity")
-    module = importlib.import_module(module_path)
+    module = importlib.import_module(PLOTTERS[key])
     try:
         paths = module.plot(run_dir, run_dir, args.dpi)
     except FileNotFoundError as exc:
         print(f"[skip] {args.experiment}/{args.modality}: missing artifact ({exc})")
         return
-    # Smoke, previews and other datasets must not overwrite the paper's full-run figures.
+    # Publish only full-run figures at manuscript resolution.
     if (key == ("exp1", "rnn") and args.profile == "full"
-            and args.dataset == "synthetic" and (args.dpi is None or args.dpi >= 400)):
+            and (args.dpi is None or args.dpi >= 400)):
         paths += export_response_figures(paths, run_dir, Path(__file__).resolve().parent/"latex/figures")
     for path in paths:
         print(f"[ok] {args.experiment}/{args.modality}/{args.profile} -> {path}")

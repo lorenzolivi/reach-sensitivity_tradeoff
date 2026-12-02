@@ -79,8 +79,6 @@ def test_plan_rejects_relocated_full_seed_reuse_without_training(tmp_path, monke
 @pytest.mark.parametrize("flags, message", [
     (["--device", "cpu", "--set", "decoupling.device=cuda"], "conflicting device"),
     (["--dataset", "synthetic", "--set", "decoupling.dataset=electricity"], "conflicting dataset"),
-    (["--data-path", "/tmp/a.npz", "--set", "decoupling.data_path=/tmp/b.npz"], "conflicting data_path"),
-    (["--preflight", "--set", "decoupling.electricity_preflight=false"], "conflicting preflight"),
     (["--set", "decoupling.hidden_size=1"], "accepts only"),
     (["--resume"], "does not accept"),
 ])
@@ -104,39 +102,18 @@ def test_maintenance_plan_resolves_but_does_not_train(name, tmp_path, monkeypatc
     runtime.run.assert_not_called()
 
 
-def test_named_maintenance_smoke_resolves_calibrated_recipe_before_plan_exit(tmp_path, monkeypatch, capsys):
-    from rstlib.experiments import electricity_calibrated_smoke as calibrated
-    request = {"profile": {"name": "smoke"}, "rnn_arm": {"dataset": "electricity", "seed": 987}}
-    resolved = {"dataset": "electricity", "seed": 987, "budget": {"maximum_optimizer_updates": 123}}
-    prepare = Mock(return_value=(request, resolved, b"protocol", "hash"))
-    snapshot = Mock(side_effect=AssertionError("plan must not write"))
-    monkeypatch.setattr(calibrated, "prepare_request", prepare)
-    monkeypatch.setattr(calibrated, "write_protocol_snapshot", snapshot)
-    runtime = SimpleNamespace(resolved_config=Mock(side_effect=AssertionError("already resolved")),
-                              run=Mock(side_effect=AssertionError("no training")))
-    monkeypatch.setattr(run.importlib, "import_module", Mock(return_value=runtime))
-    root = tmp_path/"uncreated"
-    monkeypatch.chdir(tmp_path)
-    invoke(monkeypatch, "--experiment", "maintenance", "--dataset", "electricity",
-           "--plan-only", "--output-root", root, "--set", "rnn_arm.device=cpu")
-    assert json.loads(capsys.readouterr().out)["config"] == resolved
-    assert prepare.call_args.kwargs["device"] == "cpu"
-    assert Path(prepare.call_args.args[1]) == Path(run.__file__).resolve().parent / "data/electricity.npz"
-    assert not root.exists()
-    snapshot.assert_not_called()
-
-
-def test_named_calibrated_smoke_rejects_scientific_override(tmp_path, monkeypatch):
-    with pytest.raises(SystemExit, match="calibrated protocol"):
-        invoke(monkeypatch, "--experiment", "maintenance", "--dataset", "electricity",
-               "--plan-only", "--output-root", tmp_path, "--set", "rnn_arm.seed=12")
-    assert not list(tmp_path.iterdir())
-
-
 def test_navigation_plan_only_rejected_before_dispatch(tmp_path, monkeypatch):
     dispatch = Mock(side_effect=AssertionError("must not launch navigation"))
     monkeypatch.setattr(run.importlib, "import_module", dispatch)
     with pytest.raises(SystemExit, match="existing plan stage"):
         invoke(monkeypatch, "--experiment", "navigation", "--plan-only", "--output-root", tmp_path)
     dispatch.assert_not_called()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("task,section", [("maintenance", "rnn_arm"), ("decoupling", "decoupling")])
+def test_dataset_override_rejects_retired_campaign_before_writing(tmp_path, monkeypatch, task, section):
+    with pytest.raises(SystemExit):
+        invoke(monkeypatch, "--experiment", task, "--set", f"{section}.dataset=electricity",
+               "--plan-only", "--output-root", tmp_path)
     assert not list(tmp_path.iterdir())

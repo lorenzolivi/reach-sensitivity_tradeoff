@@ -31,8 +31,8 @@ def archive(root, name, cfg):
 
 class CampaignProvenanceTests(unittest.TestCase):
     def test_relocated_electricity_smoke_and_full_reserve_seed_intervals(self):
-        from rstlib.experiments.rnn_response_electricity import CONTRACT as smoke_contract
-        from rstlib.experiments.rnn_response_electricity_full import CONTRACT as full_contract
+        smoke_contract = "electricity_acquisition_hold_v1"
+        full_contract = "electricity_acquisition_hold_full_v1"
         for contract in (smoke_contract, full_contract):
             with self.subTest(contract=contract), tempfile.TemporaryDirectory() as temp:
                 old = dict(config(), workflow_contract=contract, dataset="electricity",

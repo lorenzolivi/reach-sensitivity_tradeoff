@@ -6,10 +6,10 @@
 #   plot_all.sh  -> run analysis (if any) and render high-resolution figures
 #
 # Usage:
-#   ./plot_all.sh decoupling [smoke|full] --dataset synthetic|electricity
-#   ./plot_all.sh maintenance [smoke|full] --dataset synthetic|electricity
+#   ./plot_all.sh decoupling [smoke|full] --dataset synthetic
+#   ./plot_all.sh maintenance [smoke|full] --dataset synthetic
 #   ./plot_all.sh navigation [smoke|full]
-#   ./plot_all.sh all [smoke|full] --dataset synthetic|electricity
+#   ./plot_all.sh all [smoke|full] --dataset synthetic
 #
 # Reads the named experiment folders written by rst.sh and renders PNGs
 # back into the same folders (>=400 dpi; 600 dpi for complex figures). The
@@ -41,14 +41,9 @@ Usage:
     ./plot_all.sh all [smoke|full] [options]          All supported experiments
 
 Options:
-    --dataset synthetic|electricity  Select the archived task/dataset
+    --dataset synthetic              Select the synthetic task
     --results-dir PATH               Select the results root
-    --preflight                      Electricity execution checks (smoke only)
     --dpi 400|600                    Maintenance/navigation figure resolution
-
-Electricity all analyzes decoupling and maintenance; synthetic all also
-analyzes the selected navigation stage. Decoupling retains its fixed figure
-resolutions. Dataset selection must agree with any inherited X_DATASET.
 
 Historical aliases exp0=decoupling, exp1=maintenance and exp2=navigation
 retain their meanings. Figures use >=400 dpi by
@@ -58,12 +53,12 @@ development|freeze|validation|pareto|lyapunov_extension|
 reach_extension|front_refinement for navigation.
 Supplementary analysis requires X_NAV_SOURCE pointing to its completed results;
 X_NAV_OUTPUT optionally selects the analysis directory (default: source/analysis).
-The analysis-only pareto stage uses X_NAV_PARETO_PHASE=development (default)
-or validation and writes results/exp3_navigation_<phase>_<profile>/pareto_front/.
-X_NAV_PARETO_EXPORT=1 also exports the main PNG panels to latex/figures/ (full only).
-X_NAV_PARETO_REPLICATES optionally sets the paired bootstrap count.
-Set X_DATASET=electricity for paper Exp1 (exp0) or Exp2 (exp1) electricity analysis.
-X_ELECTRICITY_PREFLIGHT=1 selects their separate preflight archives (smoke only).
+Full validation draws the uniformly measured Pareto front and its adjacent rates in
+exp3_navigation_reach_validation_full/paired_analysis/figures/. The pareto
+stage selects development (default) or validation using X_NAV_PARETO_PHASE.
+X_NAV_REGISTERED_ONLY=1 selects the earlier registered full-validation analysis.
+Use X_NAV_PARETO_EXPORT=1 for manuscript export with the full profile.
+Development and registered-only Pareto plotting accept X_NAV_PARETO_REPLICATES.
 Set X_SPECTRAL_REGIME=1 with exp0 or exp1 for the saved-spectrum CCDFs.
 Decoupling discovers exp1_decoupling_<profile> (also timestamped or legacy
 rnn_decoupling_<profile>_* archives); use X_DECOUPLING_SOURCE if several exist.
@@ -83,6 +78,12 @@ case "$COMMAND" in
     *) echo "Error: unknown command '$COMMAND'." >&2; usage >&2; exit 2 ;;
 esac
 case "$PROFILE" in smoke|full) ;; *) echo "Error: profile must be smoke or full." >&2; exit 2 ;; esac
+if [[ -n "${X_NAV_REGISTERED_ONLY+x}" ]]; then
+    [[ "$PROFILE" == "full" && ( "$COMMAND" == "exp2" || "$COMMAND" == "all" ) &&
+       ( "$X_NAV_STAGE" == "validation" || ( "$X_NAV_STAGE" == "pareto" && "${X_NAV_PARETO_PHASE:-development}" == "validation" ) ) &&
+       ( "$X_NAV_REGISTERED_ONLY" == "0" || "$X_NAV_REGISTERED_ONLY" == "1" ) ]] ||
+        { echo "Error: X_NAV_REGISTERED_ONLY=0|1 applies to full navigation validation." >&2; exit 2; }
+fi
 case "$X_NAV_STAGE" in
     coverage|measurement|scaling|audit)
         echo "Error: X_NAV_STAGE=$X_NAV_STAGE is retired from the Exp3 pipeline." >&2
@@ -104,7 +105,6 @@ if [[ "$SUPPLEMENT" == "1" ]]; then
 elif [[ -n "${X_NAV_OUTPUT+x}" ]]; then
     echo "Error: X_NAV_OUTPUT requires supplementary analysis." >&2; exit 2
 fi
-case "$X_DATASET" in synthetic|electricity) ;; *) echo "Error: X_DATASET must be synthetic or electricity." >&2; exit 2 ;; esac
 case "$X_SPECTRAL_REGIME" in 0|1) ;; *) echo "Error: X_SPECTRAL_REGIME must be 0 or 1." >&2; exit 2 ;; esac
 for retired in X_CALIBRATION_ONLY X_POWER_PILOT X_MECHANISM_PILOT X_RNN_BANK_ONLY \
     X_RNN_BENCHMARK X_RNN_PREPARE_ONLY X_RNN_PROBE_QUALIFY; do
@@ -115,15 +115,7 @@ done
 if [[ "${X_RNN_ARM:-1}" != "1" || ( -n "${X_RNN_ARM+x}" && "$COMMAND" != "exp1" ) ]]; then
     echo "Error: X_RNN_ARM=1 applies only to current exp1 analysis." >&2; exit 2
 fi
-if [[ "$X_DATASET" != "synthetic" && "$COMMAND" != "exp0" && "$COMMAND" != "exp1" && "$COMMAND" != "all" ]]; then
-    echo "Error: electricity plotting is available only for decoupling and maintenance." >&2; exit 2
-fi
-case "${X_ELECTRICITY_PREFLIGHT:-0}" in 0|1) ;; *) echo "Error: X_ELECTRICITY_PREFLIGHT must be 0 or 1." >&2; exit 2 ;; esac
-if [[ "${X_ELECTRICITY_PREFLIGHT:-0}" == "1" && ( "$X_DATASET" != "electricity" || "$PROFILE" != "smoke" || ( "$COMMAND" != "exp0" && "$COMMAND" != "exp1" && "$COMMAND" != "all" ) ) ]]; then
-    echo "Error: X_ELECTRICITY_PREFLIGHT requires paper Exp1/Exp2 electricity smoke." >&2; exit 2
-fi
-if [[ "$X_SPECTRAL_REGIME" == "1" &&
-      ( ( "$COMMAND" != "exp0" && "$COMMAND" != "exp1" ) || "$X_DATASET" != "synthetic" ) ]]; then
+if [[ "$X_SPECTRAL_REGIME" == "1" && "$COMMAND" != "exp0" && "$COMMAND" != "exp1" ]]; then
     echo "Error: spectral-regime analysis requires synthetic exp0 or exp1." >&2; exit 2
 fi
 if [[ "$X_NAV_STAGE" == "pareto" ]]; then
@@ -141,6 +133,11 @@ if [[ "$X_NAV_STAGE" == "pareto" ]]; then
     if [[ "${X_NAV_PARETO_EXPORT:-0}" == "1" && "$PROFILE" != "full" ]]; then
         echo "Error: manuscript export requires the full profile." >&2; exit 2
     fi
+    if [[ "$PROFILE" == "full" && "${X_NAV_PARETO_PHASE:-development}" == "validation" &&
+          "${X_NAV_REGISTERED_ONLY:-0}" == "0" && -n "${X_NAV_PARETO_REPLICATES:-}" ]]; then
+        echo "Error: the uniform validation Pareto front uses the fixed analysis bootstrap." >&2
+        exit 2
+    fi
 elif [[ -n "${X_NAV_PARETO_PHASE+x}${X_NAV_PARETO_EXPORT+x}${X_NAV_PARETO_REPLICATES+x}" ]]; then
     echo "Error: X_NAV_PARETO_* settings require X_NAV_STAGE=pareto." >&2; exit 2
 fi
@@ -149,13 +146,10 @@ mkdir -p "$MPLCONFIGDIR"
 
 decoupling_source() {
     local selected="${X_DECOUPLING_SOURCE:-}" candidate physical count=0
-    local suffix="" role="$PROFILE"
-    [[ "$X_DATASET" == "electricity" ]] && suffix="_electricity"
-    [[ "${X_ELECTRICITY_PREFLIGHT:-0}" == "1" ]] && role="preflight"
     if [[ -z "$selected" ]]; then
-        for candidate in "$RESULTS_DIR"/exp1_decoupling${suffix}_"$role" \
-                         "$RESULTS_DIR"/exp1_decoupling${suffix}_"$role"_* \
-                         "$RESULTS_DIR"/rnn_decoupling${suffix}_"$role"_*; do
+        for candidate in "$RESULTS_DIR"/exp1_decoupling_"$PROFILE" \
+                         "$RESULTS_DIR"/exp1_decoupling_"$PROFILE"_* \
+                         "$RESULTS_DIR"/rnn_decoupling_"$PROFILE"_*; do
             [[ -f "$candidate/windows.csv" ]] || continue
             physical="$(cd -P "$candidate" && pwd -P)" || return $?
             [[ "$physical" == "$selected" ]] && continue
@@ -200,56 +194,63 @@ plot_spectral_regime() {
 plot_exp0() {
     local source
     source="$(decoupling_source)" || return $?
-    if [[ "$X_DATASET" == "electricity" ]]; then
-        (cd "$SCRIPT_DIR" && "$PY" -m rstlib.analysis.plot_rnn_decoupling \
-            "$source" --dataset electricity)
-    else
-        (cd "$SCRIPT_DIR" && "$PY" -m rstlib.analysis.plot_rnn_decoupling \
-            "$source" --all-neurons)
-    fi
+    (cd "$SCRIPT_DIR" && "$PY" -m rstlib.analysis.plot_rnn_decoupling \
+        "$source" --dataset synthetic --all-neurons)
 }
 
 plot_one() {
     local exp="$1" modality="$2"
     local run_role="standard"
-    # This option is ignored outside Exp3. Keep the array nonempty on Bash 3
-    # (macOS), where expanding an empty array under nounset raises an error.
     local navigation_stage="$X_NAV_STAGE"
     # Pareto has its own artifact-only entry point. Other experiments in an
     # `all` invocation still pass a recognized, ignored navigation stage.
     [[ "$navigation_stage" == "pareto" ]] && navigation_stage="plan"
-    local navigation_args=(--navigation-stage "$navigation_stage")
-    if [[ "$exp" == "exp1" && "${X_ELECTRICITY_PREFLIGHT:-0}" == "1" ]]; then
-        navigation_args+=(--preflight)
-    fi
     [[ "$exp" == "exp1" ]] && run_role="rnn_arm"
     if [[ -n "${DPI:-}" ]]; then
         "$PY" "$SCRIPT_DIR/plot.py" --experiment "$exp" --modality "$modality" \
             --profile "$PROFILE" --results-root "$RESULTS_DIR" \
-            --run-role "$run_role" --dataset "$X_DATASET" --dpi "$DPI" "${navigation_args[@]}"
+            --run-role "$run_role" --dataset "$X_DATASET" --dpi "$DPI" --navigation-stage "$navigation_stage"
     else
         "$PY" "$SCRIPT_DIR/plot.py" --experiment "$exp" --modality "$modality" \
             --profile "$PROFILE" --results-root "$RESULTS_DIR" \
-            --run-role "$run_role" --dataset "$X_DATASET" "${navigation_args[@]}"
+            --run-role "$run_role" --dataset "$X_DATASET" --navigation-stage "$navigation_stage"
     fi
 }
 
 plot_exp1() { plot_one exp1 rnn; }
+plot_uniform_front() {
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m scripts.navigation_validation_workflow \
+        "$@" --results-root "$RESULTS_DIR" --dpi "${DPI:-600}"
+}
 plot_exp2() {
     if [[ "$SUPPLEMENT" == "1" ]]; then
         local extension_args=(--source "$X_NAV_SOURCE" --output "${X_NAV_OUTPUT:-$X_NAV_SOURCE/analysis}" --dpi "${DPI:-600}")
         if [[ "$X_NAV_STAGE" == "front_refinement" ]]; then
             extension_args+=(--profile "$PROFILE" --results-root "$RESULTS_DIR")
         fi
-        (cd "$SCRIPT_DIR" && "$PY" -m "rstlib.analysis.navigation_${X_NAV_STAGE}" "${extension_args[@]}")
+        (cd "$SCRIPT_DIR" && "$PY" -m "rstlib.analysis.navigation_${X_NAV_STAGE}" "${extension_args[@]}") || return $?
+        if [[ "$PROFILE" == "full" && "$X_NAV_STAGE" == "reach_extension" ]]; then
+            plot_uniform_front plot-if-applicable --source "$X_NAV_SOURCE"
+        fi
     elif [[ "$X_NAV_STAGE" == "pareto" ]]; then
+        if [[ "$PROFILE" == "full" && "${X_NAV_PARETO_PHASE:-development}" == "validation" && "${X_NAV_REGISTERED_ONLY:-0}" == "0" ]]; then
+            if [[ "${X_NAV_PARETO_EXPORT:-0}" == "1" ]]; then
+                plot_uniform_front plot --export-manuscript
+            else
+                plot_uniform_front plot
+            fi
+            return
+        fi
         local pareto_args=(--profile "$PROFILE" --results-root "$RESULTS_DIR"
             --phase "${X_NAV_PARETO_PHASE:-development}" --dpi "${DPI:-600}")
         [[ -n "${X_NAV_PARETO_REPLICATES:-}" ]] && pareto_args+=(--replicates "$X_NAV_PARETO_REPLICATES")
         [[ "${X_NAV_PARETO_EXPORT:-0}" == "1" ]] && pareto_args+=(--export-manuscript)
         (cd "$SCRIPT_DIR" && "$PY" -m rstlib.analysis.plot_navigation_front "${pareto_args[@]}")
     else
-        plot_one exp2 rnn
+        plot_one exp2 rnn || return $?
+        if [[ "$PROFILE" == "full" && "$X_NAV_STAGE" == "validation" && "${X_NAV_REGISTERED_ONLY:-0}" == "0" ]]; then
+            plot_uniform_front plot
+        fi
     fi
 }
 
@@ -258,12 +259,8 @@ RUN_LABEL="$COMMAND"
 [[ "$COMMAND" == "exp1" ]] && RUN_LABEL="exp2_acquisition_maintenance"
 [[ "$COMMAND" == "exp2" ]] && RUN_LABEL="exp3_navigation_${X_NAV_STAGE}"
 [[ "$COMMAND" == "exp2" && "$X_NAV_STAGE" == "pareto" ]] && RUN_LABEL="exp3_pareto_front_${X_NAV_PARETO_PHASE:-development}"
-if [[ "$X_DATASET" != "synthetic" ]]; then
-    RUN_LABEL="${RUN_LABEL}_$X_DATASET"
-fi
 [[ "$X_SPECTRAL_REGIME" == "1" ]] && RUN_LABEL="${RUN_LABEL}_spectral_regime"
 LOG="$RESULTS_DIR/plot_${RUN_LABEL}_${PROFILE}.log"
-[[ "${X_ELECTRICITY_PREFLIGHT:-0}" == "1" ]] && LOG="$RESULTS_DIR/plot_${RUN_LABEL}_preflight.log"
 mkdir -p "$RESULTS_DIR"
 : >> "$LOG"
 export PYTHONUNBUFFERED=1
@@ -283,7 +280,7 @@ run_plot_logged() (
             all)
                 plot_exp0
                 plot_exp1
-                [[ "$X_DATASET" == "electricity" ]] || plot_exp2
+                plot_exp2
                 ;;
         esac
     fi

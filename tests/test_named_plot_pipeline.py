@@ -55,34 +55,15 @@ def test_named_shell_commands_retain_historical_dispatch(tmp_path, command, lega
     assert arguments[arguments.index("--dpi") + 1] == "600"
 
 
-@pytest.mark.parametrize("preflight", [False, True])
-def test_electricity_all_reads_both_supported_experiments_without_navigation(tmp_path, preflight):
-    role = "preflight" if preflight else "smoke"
-    results = tmp_path / "results with spaces"
-    archive = results / f"exp1_decoupling_electricity_{role}"
-    archive.mkdir(parents=True)
-    (archive / "windows.csv").write_text("saved data\n")
-    arguments = ["all", "--dataset", "electricity", "--results-dir", str(results)]
-    if preflight:
-        arguments.append("--preflight")
-    result = invoke(tmp_path, *arguments)
-    assert result.returncode == 0, result.stdout + result.stderr
-    decoupling, maintenance = calls(tmp_path)
-    assert decoupling[:3] == ["-m", "rstlib.analysis.plot_rnn_decoupling", str(archive)]
-    assert decoupling[-2:] == ["--dataset", "electricity"]
-    assert maintenance[maintenance.index("--experiment") + 1] == "exp1"
-    assert maintenance[maintenance.index("--dataset") + 1] == "electricity"
-    assert ("--preflight" in maintenance) is preflight
-
-
 def test_named_decoupling_accepts_explicit_matching_dataset(tmp_path):
-    archive = tmp_path / "results/exp1_decoupling_electricity_smoke"
+    archive = tmp_path / "results/exp1_decoupling_smoke"
     archive.mkdir(parents=True)
     (archive / "windows.csv").write_text("saved data\n")
-    result = invoke(tmp_path, "decoupling", "smoke", "--dataset", "electricity",
-                    X_DATASET="electricity")
+    result = invoke(tmp_path, "decoupling", "smoke", "--dataset", "synthetic",
+                    X_DATASET="synthetic")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert calls(tmp_path)[0][-2:] == ["--dataset", "electricity"]
+    assert str(archive) in calls(tmp_path)[0]
+    assert "--all-neurons" in calls(tmp_path)[0]
 
 
 @pytest.mark.parametrize("arguments,settings", [
@@ -90,6 +71,8 @@ def test_named_decoupling_accepts_explicit_matching_dataset(tmp_path):
     (["navigation", "--dataset", "electricity"], {}),
     (["decoupling", "--dpi", "600"], {}),
     (["maintenance", "full", "--dataset", "electricity", "--preflight"], {}),
+    (["all", "smoke"], {"X_RNN_SET": "rnn_arm.data_path=old.npz"}),
+    (["all", "smoke"], {"X_RNN_SET": "rnn_arm.electricity_preflight=true"}),
 ])
 def test_invalid_named_plot_selection_fails_before_outputs(tmp_path, arguments, settings):
     result = invoke(tmp_path, *arguments, **settings)
@@ -107,23 +90,18 @@ def direct_args(root, experiment="decoupling", dataset="synthetic", **settings):
 
 
 @pytest.mark.parametrize("experiment", ["decoupling", "exp0"])
-@pytest.mark.parametrize("dataset,preflight", [("synthetic", False), ("electricity", False), ("electricity", True)])
-def test_direct_decoupling_alias_uses_existing_saved_data_reader(tmp_path, experiment, dataset, preflight):
-    suffix = "_electricity" if dataset == "electricity" else ""
-    role = "preflight" if preflight else "smoke"
-    archive = tmp_path / f"exp1_decoupling{suffix}_{role}"
+def test_direct_decoupling_alias_uses_existing_saved_data_reader(tmp_path, experiment):
+    archive = tmp_path / "exp1_decoupling_smoke"
     archive.mkdir()
     (archive / "windows.csv").write_text("saved data\n")
-    args = direct_args(tmp_path, experiment, dataset, preflight=preflight)
+    args = direct_args(tmp_path, experiment)
     reader = SimpleNamespace(main=Mock())
     with patch.object(plot, "parse_args", return_value=args), \
             patch.object(plot.importlib, "import_module", return_value=reader) as loader, \
             patch.dict(os.environ, {}, clear=True):
         plot.main()
     loader.assert_called_once_with("rstlib.analysis.plot_rnn_decoupling")
-    expected = [str(archive), "--dataset", dataset]
-    if dataset == "synthetic":
-        expected.append("--all-neurons")
+    expected = [str(archive), "--dataset", "synthetic", "--all-neurons"]
     reader.main.assert_called_once_with(expected)
 
 

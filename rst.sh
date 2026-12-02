@@ -22,26 +22,21 @@ usage() {
 rst.sh - data generation for the Reach--Sensitivity Trade-off
 
 Usage:
-    ./rst.sh decoupling  [smoke|full] [--dataset synthetic|electricity]
-    ./rst.sh maintenance [smoke|full] [--dataset synthetic|electricity]
+    ./rst.sh decoupling  [smoke|full] [--dataset synthetic]
+    ./rst.sh maintenance [smoke|full] [--dataset synthetic]
     ./rst.sh navigation  [smoke|full] [--dataset synthetic]
-    ./rst.sh all         [smoke|full] --dataset electricity
+    ./rst.sh all         [smoke|full] [--dataset synthetic]
 
-Named tasks generate data; use the same task/dataset with plot_all.sh afterward.
-Task definitions are fixed by the selected experiment protocol: filtered targets
-for synthetic data, 6h forecasting for electricity decoupling, and joint 6h/24h
-forecasting for electricity maintenance. Named electricity maintenance smoke
-uses the calibrated smoke protocol; --preflight selects the short execution check.
-
-Options: --device auto|cpu|cuda|mps, --data-path FILE (electricity),
-         --results-dir DIR, --foreground, --preflight, --plan-only / --dry-run.
+Named tasks generate data. Use the same task with plot_all.sh afterward.
+Full validation also completes the six-control publication measurements and figures.
+Options: --device auto|cpu|cuda|mps, --results-dir DIR, --foreground,
+         --plan-only / --dry-run.
 Plan-only checks the Exp1/Exp2 configuration and destination without running
 or writing files. For navigation, use its existing X_NAV_STAGE=plan workflow.
 
 Historical aliases retain their meanings: exp0=decoupling, exp1=maintenance,
-exp2=navigation. Plain historical exp1 also analyzes after generation. Synthetic
-all runs decoupling, maintenance and the selected navigation stage. Electricity all runs
-decoupling then maintenance and checks both destinations before either starts.
+exp2=navigation. Plain historical exp1 also analyzes after generation. The all command
+runs decoupling, maintenance and the selected navigation stage.
 Maintenance output folders use exp2_acquisition_maintenance_<profile>.
 Navigation output folders use exp3_navigation_<stage>_<profile>. Unrenamed
 legacy navigation archives remain readable and resumable.
@@ -54,14 +49,13 @@ Plain exp1 also runs its analysis; X_RNN_ARM=1 runs the simulation alone.
 Settings:
     DEVICE               auto|cpu|cuda|mps (some measurements require cpu/cuda)
     X_RNN_SET            space-separated rnn_arm.key=value maintenance settings
-    X_DATASET            synthetic (default), or electricity (paper Exp1/Exp2)
-    X_DATA_PATH          prepared electricity .npz (default: data/electricity.npz)
-    X_ELECTRICITY_PREFLIGHT 1 runs a bounded electricity smoke execution check
+    X_DATASET            synthetic (default)
     X_NAV_STAGE          plan|pilot|readout|reach|fiber|precision|exchange|
                          mechanism|development|
                          freeze|validation|lyapunov_extension|reach_extension|
                          front_refinement
     X_NAV_RESUME         1 resumes the same interrupted stage
+    X_NAV_REGISTERED_ONLY  1 limits full validation to its original registered bank
     X_NAV_SET            space-separated navigation.key=value settings
     X_NAV_SOURCE         saved-checkpoint parent (stage-specific default)
     X_NAV_REACH_SOURCE   fiber/precision pooled-reach parent
@@ -101,6 +95,11 @@ X_RNN_ARM="${X_RNN_ARM:-1}"
 X_DATASET="${X_DATASET:-synthetic}"
 X_NAV_STAGE="${X_NAV_STAGE:-plan}"
 X_NAV_RESUME="${X_NAV_RESUME:-0}"
+if [[ -n "${X_NAV_REGISTERED_ONLY+x}" ]]; then
+    [[ "$PROFILE" == "full" && "$X_NAV_STAGE" == "validation" && ( "$COMMAND" == "exp2" || "$COMMAND" == "all" ) &&
+       ( "$X_NAV_REGISTERED_ONLY" == "0" || "$X_NAV_REGISTERED_ONLY" == "1" ) ]] ||
+        { echo "Error: X_NAV_REGISTERED_ONLY=0|1 applies to full navigation validation." >&2; exit 2; }
+fi
 # These diagnostics used discarded pilot or separate-fit measurement protocols.
 # Keep their archived source identities intact, but never dispatch new runs here.
 case "$X_NAV_STAGE" in
@@ -124,7 +123,7 @@ if [[ -n "${X_NAV_CPU_THREADS+x}" ]]; then
     fi
 fi
 if [[ "$SUPPLEMENT" == "1" ]]; then
-    [[ "$COMMAND" == "exp2" && "$X_DATASET" == "synthetic" ]] || { echo "Error: supplementary stages require synthetic exp2." >&2; exit 2; }
+    [[ "$COMMAND" == "exp2" ]] || { echo "Error: supplementary stages require synthetic exp2." >&2; exit 2; }
     [[ -n "${X_NAV_PROTOCOL:-}" && -n "${X_NAV_SOURCE:-}" ]] || { echo "Error: set X_NAV_PROTOCOL and X_NAV_SOURCE explicitly." >&2; exit 2; }
     case "${X_NAV_EXECUTE:-0}:${X_NAV_PLAN_ONLY:-0}" in 0:0|0:1|1:0) ;; *) echo "Error: use X_NAV_EXECUTE=1 or X_NAV_PLAN_ONLY=1, not both." >&2; exit 2 ;; esac
     case "${DEVICE:-cpu}" in cpu|cuda|auto) ;; *) echo "Error: supplementary measurements support CPU or CUDA." >&2; exit 2 ;; esac
@@ -156,40 +155,13 @@ done
 if [[ -n "$ARM_REQUESTED" && "$COMMAND" != "exp1" ]]; then
     echo "Error: X_RNN_ARM applies only to exp1." >&2; exit 2
 fi
-case "$X_DATASET" in
-    synthetic|electricity) ;;
-    *) echo "Error: X_DATASET must be synthetic or electricity." >&2; exit 2 ;;
-esac
-if [[ "$X_DATASET" != "synthetic" && "$COMMAND" == "exp2" ]]; then
-    echo "Error: navigation requires synthetic development; electricity is not qualified." >&2; exit 2
-fi
-case "${X_ELECTRICITY_PREFLIGHT:-0}" in 0|1) ;; *) echo "Error: X_ELECTRICITY_PREFLIGHT must be 0 or 1." >&2; exit 2 ;; esac
-if [[ "${X_ELECTRICITY_PREFLIGHT:-0}" == "1" && ( ( "$COMMAND" != "exp0" && "$COMMAND" != "exp1" && "$COMMAND" != "all" ) || "$X_DATASET" != "electricity" || "$PROFILE" != "smoke" ) ]]; then
-    echo "Error: X_ELECTRICITY_PREFLIGHT requires electricity smoke." >&2; exit 2
-fi
 for spec in ${X_RNN_SET:-}; do
     [[ "$spec" == rnn_arm.*=* ]] || { echo "Error: X_RNN_SET accepts only rnn_arm.key=value entries." >&2; exit 2; }
-    if [[ "$spec" == rnn_arm.electricity_preflight=* ]]; then
-        echo "Error: use X_ELECTRICITY_PREFLIGHT=1 so output and analysis routes agree." >&2; exit 2
-    fi
-    if [[ "$spec" == rnn_arm.dataset=* && "${spec#*=}" != "$X_DATASET" ]]; then
-        echo "Error: rnn_arm.dataset conflicts with X_DATASET; select the dataset explicitly." >&2
-        exit 2
-    fi
     if [[ "$spec" == rnn_arm.device=* && -n "$DEVICE" && "${spec#*=}" != "$DEVICE" ]]; then
         echo "Error: rnn_arm.device conflicts with DEVICE / --device." >&2; exit 2
     fi
-    if [[ "$spec" == rnn_arm.data_path=* && -n "${X_DATA_PATH:-}" && "${spec#*=}" != "$X_DATA_PATH" ]]; then
-        echo "Error: rnn_arm.data_path conflicts with X_DATA_PATH / --data-path." >&2; exit 2
-    fi
-    if [[ "$X_DATASET" == "electricity" && "$PROFILE" == "full" ]]; then
-        case "${spec%%=*}" in
-            rnn_arm.device|rnn_arm.data_path|rnn_arm.num_threads|rnn_arm.dataset) ;;
-            *) echo "Error: electricity full uses its declared protocol; only device, data_path and num_threads may be overridden." >&2; exit 2 ;;
-        esac
-    fi
 done
-if [[ "$COMMAND" == "exp2" || ( "$COMMAND" == "all" && "$X_DATASET" == "synthetic" ) ]]; then
+if [[ "$COMMAND" == "exp2" || "$COMMAND" == "all" ]]; then
     case "$X_NAV_STAGE" in
         plan|pilot|readout|reach|fiber|precision|exchange|mechanism|development|freeze|validation|lyapunov_extension|reach_extension|front_refinement) ;;
         *) echo "Error: invalid X_NAV_STAGE." >&2; exit 2 ;;
@@ -204,14 +176,14 @@ if [[ "$COMMAND" == "exp2" || ( "$COMMAND" == "all" && "$X_DATASET" == "syntheti
     if [[ "$SUPPLEMENT" == "1" ]]; then
         : # The explicit supplementary protocol was checked above.
     elif [[ "$X_NAV_STAGE" == "exchange" || "$X_NAV_STAGE" == "mechanism" ]]; then
-        [[ "$COMMAND" == "exp2" && "$X_DATASET" == "synthetic" ]] || { echo "Error: $X_NAV_STAGE requires synthetic exp2." >&2; exit 2; }
+        [[ "$COMMAND" == "exp2" ]] || { echo "Error: $X_NAV_STAGE requires synthetic exp2." >&2; exit 2; }
         [[ -z "${X_NAV_SET:-}" ]] || { echo "Error: $X_NAV_STAGE does not use training or historical diagnostic overrides." >&2; exit 2; }
         case "${DEVICE:-auto}" in cpu|cuda|auto) ;; *) echo "Error: $X_NAV_STAGE DEVICE must be cpu, cuda, or auto." >&2; exit 2 ;; esac
         for spec in ${X_NAV_EXCHANGE_SET:-}; do
             [[ "$spec" == *=* && "$spec" != =* ]] || { echo "Error: use key=JSON_VALUE in X_NAV_EXCHANGE_SET." >&2; exit 2; }
         done
     elif [[ "$X_NAV_STAGE" == "readout" || "$X_NAV_STAGE" == "reach" || "$X_NAV_STAGE" == "fiber" || "$X_NAV_STAGE" == "precision" ]]; then
-        [[ "$COMMAND" == "exp2" && "$X_DATASET" == "synthetic" ]] || { echo "Error: $X_NAV_STAGE requires synthetic exp2." >&2; exit 2; }
+        [[ "$COMMAND" == "exp2" ]] || { echo "Error: $X_NAV_STAGE requires synthetic exp2." >&2; exit 2; }
         [[ -z "${X_NAV_SET:-}" ]] || { echo "Error: $X_NAV_STAGE uses its fixed declared recipe; other stage overrides do not apply." >&2; exit 2; }
         case "${DEVICE:-auto}" in cpu|cuda|auto) ;; *) echo "Error: $X_NAV_STAGE DEVICE must be cpu, cuda, or auto." >&2; exit 2 ;; esac
     else
@@ -237,7 +209,7 @@ fi
 if [[ "$COMMAND" == exp0 && -n "${X_RNN_SET:-}" ]]; then
     echo 'Error: X_RNN_SET applies to maintenance; decoupling uses its declared recipe.' >&2; exit 2
 fi
-if [[ "$PIPELINE_PLAN_ONLY" == 1 && ( "$COMMAND" == exp2 || ( "$COMMAND" == all && "$X_DATASET" == synthetic ) ) ]]; then
+if [[ "$PIPELINE_PLAN_ONLY" == 1 && ( "$COMMAND" == exp2 || "$COMMAND" == all ) ]]; then
     echo 'Error: --plan-only supports decoupling/maintenance; navigation uses X_NAV_STAGE=plan.' >&2; exit 2
 fi
 
@@ -245,8 +217,6 @@ S() { printf -- '--set\n%s\n' "$1"; }
 
 exp1_overrides() {
     printf '%s\n' '--rnn-arm' '--dataset' "$X_DATASET"
-    [[ "${X_ELECTRICITY_PREFLIGHT:-0}" == "1" ]] && printf '%s\n' '--preflight'
-    [[ -n "${X_DATA_PATH:-}" ]] && S "rnn_arm.data_path=$X_DATA_PATH"
     [[ -n "$DEVICE" ]] && S "rnn_arm.device=$DEVICE"
     for spec in ${X_RNN_SET:-}; do S "$spec"; done
     return 0
@@ -263,8 +233,6 @@ navigation_overrides() {
 
 decoupling_overrides() {
     printf '%s\n' '--dataset' "$X_DATASET"
-    [[ "${X_ELECTRICITY_PREFLIGHT:-0}" == 1 ]] && printf '%s\n' '--preflight'
-    [[ -n "${X_DATA_PATH:-}" ]] && printf '%s\n' '--data-path' "$X_DATA_PATH"
     [[ -n "$DEVICE" ]] && printf '%s\n' '--device' "$DEVICE"
     return 0
 }
@@ -291,7 +259,7 @@ run_one() {
 run_exp0() { run_one decoupling rnn decoupling_overrides; }
 run_exp1() {
     local task=exp1
-    [[ "$PIPELINE_NAMED" == 1 || ( "$COMMAND" == all && "$X_DATASET" == electricity ) ]] && task=maintenance
+    [[ "$PIPELINE_NAMED" == 1 ]] && task=maintenance
     run_one "$task" rnn exp1_overrides
 }
 
@@ -364,7 +332,11 @@ run_exp2() {
         [[ "${X_NAV_EXECUTE:-0}" != "1" ]] && extension_args+=(--plan-only)
         [[ "$X_NAV_RESUME" == "1" ]] && extension_args+=(--resume)
         env "${extension_env[@]}" "$PY" \
-            -m "rstlib.experiments.rnn_navigation_${X_NAV_STAGE}" "${extension_args[@]}"
+            -m "rstlib.experiments.rnn_navigation_${X_NAV_STAGE}" "${extension_args[@]}" || return $?
+        if [[ "$PROFILE" == "full" && "$X_NAV_STAGE" == "reach_extension" && "${X_NAV_EXECUTE:-0}" == "1" ]]; then
+            env "${extension_env[@]}" "$PY" -m scripts.navigation_validation_workflow plot-if-applicable \
+                --results-root "$RESULTS_DIR" --source "$stage_output"
+        fi
         return
     fi
     if [[ "$X_NAV_STAGE" == "exchange" || "$X_NAV_STAGE" == "mechanism" ]]; then
@@ -392,26 +364,33 @@ run_exp2() {
             -m "rstlib.experiments.rnn_navigation_${X_NAV_STAGE}" "${readout_args[@]}"
         return
     fi
-    run_one exp2 rnn navigation_overrides
+    run_one exp2 rnn navigation_overrides || return $?
+    if [[ "$PROFILE" == "full" && "$X_NAV_STAGE" == "validation" && "${X_NAV_REGISTERED_ONLY:-0}" == "0" ]]; then
+        echo "[analysis] completing the uniform validation frontier and its adjacent exchange rates"
+        local publication_device="${DEVICE:-auto}"
+        if [[ "$publication_device" == "mps" ]]; then
+            publication_device=cpu
+            echo "[analysis] using CPU for the extended probe, which supports CPU and CUDA"
+        fi
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m scripts.navigation_validation_workflow \
+            finish --results-root "$RESULTS_DIR" --device "$publication_device"
+    fi
 }
 dispatch() {
     case "$COMMAND" in
         exp0) run_exp0 ;;
         exp1) run_exp1 ;;
         exp2) run_exp2 ;;
-        all)
-            if [[ "$X_DATASET" == electricity ]]; then run_exp0; run_exp1
-            else run_exp0; run_exp1; run_exp2; fi ;;
+        all) run_exp0; run_exp1; run_exp2 ;;
     esac
 }
 
-# Validate all electricity destinations before starting either workload. Named
-# individual tasks also reject an existing archive before background/log setup.
 if [[ "$PIPELINE_PLAN_ONLY" == 1 ]]; then
     dispatch
     exit 0
 fi
-if [[ "$PIPELINE_NAMED" == 1 && "$COMMAND" != exp2 || "$COMMAND" == exp0 || ( "$COMMAND" == all && "$X_DATASET" == electricity ) ]]; then
+# Check the destination before creating a log or background process.
+if [[ "$PIPELINE_NAMED" == 1 && "$COMMAND" != exp2 || "$COMMAND" == exp0 ]]; then
     PIPELINE_PLAN_ONLY=1
     dispatch >/dev/null
     PIPELINE_PLAN_ONLY=0
@@ -422,17 +401,10 @@ RUN_LABEL="$COMMAND"
 [[ "$COMMAND" == "exp0" ]] && RUN_LABEL="exp1_decoupling"
 [[ "$COMMAND" == "exp1" ]] && RUN_LABEL="exp2_acquisition_maintenance"
 [[ "$COMMAND" == "exp2" ]] && RUN_LABEL="exp3_navigation_${X_NAV_STAGE}"
-if [[ "$X_DATASET" != "synthetic" ]]; then
-    RUN_LABEL="${RUN_LABEL}_$X_DATASET"
-fi
 LOG_PREFIX="rst"
 [[ "$SUPPLEMENT" == "1" && "${X_NAV_EXECUTE:-0}" != "1" ]] && LOG_PREFIX="plan"
 LOG="$RESULTS_DIR/${LOG_PREFIX}_${RUN_LABEL}_${PROFILE}.log"
 PIDF="$RESULTS_DIR/rst_${RUN_LABEL}_${PROFILE}.pid"
-if [[ "${X_ELECTRICITY_PREFLIGHT:-0}" == "1" ]]; then
-    LOG="$RESULTS_DIR/${LOG_PREFIX}_${RUN_LABEL}_preflight.log"
-    PIDF="$RESULTS_DIR/rst_${RUN_LABEL}_preflight.pid"
-fi
 export PYTHONUNBUFFERED=1
 
 # Refuse an accidental rerun before advertising a background process. The

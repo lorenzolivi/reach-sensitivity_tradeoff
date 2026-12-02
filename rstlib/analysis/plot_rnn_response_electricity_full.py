@@ -81,10 +81,23 @@ def audit_endpoints(root, cfg, summary, frozen, tables):
     """Replay fit decisions and primary endpoint definitions from saved tables."""
     if frozen is None:
         return
-    from rstlib.experiments.rnn_response_electricity_full import freeze_predictions
+    from rstlib.experiments.rnn_response import freeze_predictions
     fit=[_typed(row) for row in tables["fit_origins"]]
     responses=[_typed(row) for row in _rows(root/"fit_responses.csv")]
     replayed=freeze_predictions(fit,responses,cfg)
+    # Reconstruct the additional fields recorded by the v1 electricity protocol.
+    replayed.update(
+        workflow_contract=CONTRACT, dataset="electricity", calendar_partition="development",
+        fresh_network_phase="fresh-seed final-test evaluation",
+        scope=("Declared electricity acquisition/holding replication across network seeds, conditional on "
+               "one fixed client panel and calendar. Fit selection uses development; fresh task scoring uses "
+               "the final test calendar. No test-period training, adaptive protocol changes or automatic scientific verdict."),
+        protocol_sha256=cfg["protocol_sha256"], frozen_before_test_access=True,
+    )
+    selection = replayed["selection"]
+    for candidate in [*selection["candidates"], selection.get("fisher"), selection.get("rsb")]:
+        if candidate:
+            candidate["reach_scope"] = "1/beta nomination proxy only; no measured electricity memory horizon"
     if not replay_equal(_normalized_missing(replayed),_normalized_missing(frozen),cfg["epsilon_kl"]):
         raise ValueError("electricity frozen nominations or budgets do not replay from fit data")
     selected={strategy:frozen["selection"].get(strategy) for strategy in ("fisher","rsb")}

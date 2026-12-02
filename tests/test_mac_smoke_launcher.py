@@ -38,6 +38,15 @@ class MacSmokeLauncherTests(unittest.TestCase):
             self.assertFalse((p/'outputs with spaces').exists())
             self.assertFalse((p/'calls.jsonl').exists())
 
+    def test_retired_data_overrides_cannot_select_the_synthetic_smoke(self):
+        for setting in ("rnn_arm.data_path=old.npz", "rnn_arm.electricity_preflight=true"):
+            with self.subTest(setting=setting), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                result = self.invoke(root, "exp2", "--dry-run", X_RNN_SET=setting)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertFalse((root/"outputs with spaces").exists())
+                self.assertFalse((root/"calls.jsonl").exists())
+
     def test_dry_run_creates_nothing_and_uses_paper_numbers(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp); r=self.invoke(p,'all','--dry-run')
@@ -76,44 +85,8 @@ class MacSmokeLauncherTests(unittest.TestCase):
             self.assertTrue((p/'outputs with spaces'/'exp2_acquisition_maintenance_smoke'/'launch.log').is_file())
             self.assertTrue((p/'outputs with spaces'/'mps_check'/'launch.log').is_file())
 
-    def test_electricity_routes_both_experiments_without_synthetic_mps(self):
-        for explicit in (False,True):
-            for preflight in (False,True):
-                with self.subTest(explicit=explicit,preflight=preflight), tempfile.TemporaryDirectory() as tmp:
-                    p=Path(tmp)
-                    args=['--dataset','electricity'] if explicit else []
-                    if preflight: args.append('--preflight')
-                    r=self.invoke(p,'all',*args,**({} if explicit else {'X_DATASET':'electricity'}))
-                    self.assertEqual(r.returncode,0,r.stdout+r.stderr)
-                    calls=self.calls(p)
-                    self.assertEqual(len(calls),3)
-                    first=calls[0]['args']
-                    self.assertEqual(first[first.index('--dataset')+1],'electricity')
-                    role='preflight' if preflight else 'smoke'
-                    self.assertEqual(Path(first[first.index('--output-dir')+1]).name,f'exp1_decoupling_electricity_{role}')
-                    self.assertEqual('--preflight' in first,preflight)
-                    for call in calls[1:]:
-                        self.assertEqual(call['args'][call['args'].index('--dataset')+1],'electricity')
-                        self.assertEqual('--preflight' in call['args'],preflight)
-                    self.assertFalse(any('diagnostics.mac_mps_check' in c['args'] for c in calls))
-
-    def test_electricity_dry_run_and_data_paths_with_spaces(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p=Path(tmp)
-            data=p/'custom electricity.npz'
-            data.write_bytes(b'fake data; Python workload is mocked')
-            data.with_suffix('.json').write_text('{}')
-            r=self.invoke(p,'all','--dataset','electricity','--data-path',str(data),'--dry-run')
-            self.assertEqual(r.returncode,0,r.stderr)
-            self.assertFalse((p/'outputs with spaces').exists())
-            self.assertFalse((p/'calls.jsonl').exists())
-            r=self.invoke(p,'exp1','--dataset','electricity','--data-path',str(data))
-            self.assertEqual(r.returncode,0,r.stdout+r.stderr)
-            args=self.calls(p)[0]['args']
-            self.assertEqual(args[args.index('--data-path')+1],str(data))
-
     def test_invalid_electricity_routes_fail_before_outputs(self):
-        for command,args in [('mps',['--dataset','electricity']),
+        for command,args in [('all',['--dataset','electricity']),
                              ('exp1',['--preflight']),
                              ('exp2',['--dataset','electricity','--data-path','missing-electricity.npz'])]:
             with self.subTest(command=command,args=args), tempfile.TemporaryDirectory() as tmp:

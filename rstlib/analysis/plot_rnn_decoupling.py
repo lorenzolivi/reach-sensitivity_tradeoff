@@ -296,6 +296,40 @@ def _same_values(first, second):
     return first == second
 
 
+ELECTRICITY_CONTRACT = "electricity_single_head_decoupling_development_v1"
+ELECTRICITY_FULL_CONTRACT = "electricity_single_head_decoupling_validation_v1"
+ELECTRICITY_FULL_KEYS = frozenset(("seed", "replicas", "hidden_size", "batch_size", "train_steps",
+    "measurement_steps", "measurement_snapshots", "probe_batch_size", "probe_scored_steps",
+    "rayleigh_samples", "bootstrap", "control_values", "amplitudes", "response_times",
+    "primary_response_time", "forecast_score_batches"))
+
+
+def _archived_electricity_protocol(path):
+    """Verify the fixed declaration stored inside a completed electricity archive."""
+    raw = path.read_bytes()
+    declared = json.loads(raw)
+    if (type(declared.get("schema_version")) is not int or declared.get("schema_version") != 1 or declared.get("status") != "declared_full_validation"
+            or declared.get("experiment") != "exp1_decoupling" or declared.get("dataset") != "electricity"
+            or declared.get("profile") != "full" or declared.get("workflow_contract") != ELECTRICITY_FULL_CONTRACT
+            or declared.get("training_partition") != "train" or declared.get("spectral_partition") != "probe"
+            or declared.get("forecast_score_partition") != "test"
+            or declared.get("no_outcome_adaptation") is not True or declared.get("no_automatic_retries") is not True
+            or set(declared.get("overrides", {})) != ELECTRICITY_FULL_KEYS):
+        raise ValueError("invalid declared electricity Exp1 full protocol")
+    settings = declared["overrides"]
+    expected = dict(replicas=32,hidden_size=64,batch_size=4,train_steps=2048,
+        measurement_steps=8,measurement_snapshots=4,probe_batch_size=4,probe_scored_steps=128,
+        rayleigh_samples=64,bootstrap=3000,control_values=[.003,.009,.027,.081],
+        amplitudes=[.04,.08],response_times=[200,800,2400],primary_response_time=800,forecast_score_batches=128)
+    if any(settings[key] != value or (type(value) is int and type(settings[key]) is not int)
+           for key, value in expected.items()):
+        raise ValueError("full electricity Exp1 protocol differs from the reviewed fixed design")
+    seed = settings["seed"]
+    if type(seed) is not int or not 0 <= seed < 2**31-100000000:
+        raise ValueError("invalid full electricity seed")
+    return declared, hashlib.sha256(raw).hexdigest()
+
+
 def analyze(root, *, supplement_only=False, paper_dir=None, all_neurons=False, dataset=None):
     root = Path(root)
     cfg = json.loads((root/"resolved_config.json").read_text())
@@ -309,7 +343,6 @@ def analyze(root, *, supplement_only=False, paper_dir=None, all_neurons=False, d
     if metadata["status"] != "complete":
         raise ValueError("diagnostic is still running or fatally failed; report only completed runs")
     if cfg.get("dataset") == "electricity":
-        from diagnostics.rnn_decoupling import ELECTRICITY_CONTRACT, ELECTRICITY_FULL_CONTRACT, full_protocol
         full = cfg.get("profile") == "full"
         expected_contract = ELECTRICITY_FULL_CONTRACT if full else ELECTRICITY_CONTRACT
         if (metadata.get("dataset") != "electricity" or metadata.get("data_identity") != cfg.get("data_identity")
@@ -332,7 +365,7 @@ def analyze(root, *, supplement_only=False, paper_dir=None, all_neurons=False, d
                 raise ValueError("full electricity archive artifact identity differs")
             if cfg.get("electricity_protocol_snapshot") != "electricity_full_protocol.json":
                 raise ValueError("invalid full electricity protocol snapshot location")
-            declaration, _, digest, _ = full_protocol(root/cfg["electricity_protocol_snapshot"])
+            declaration, digest = _archived_electricity_protocol(root/cfg["electricity_protocol_snapshot"])
             if (digest != cfg.get("electricity_protocol_sha256") or digest != metadata.get("electricity_protocol_sha256")
                     or cfg.get("decoupling_score_split") != "test" or cfg.get("execution_role") != "full_validation"
                     or metadata.get("execution_role") != "full_validation"
@@ -535,7 +568,7 @@ def analyze(root, *, supplement_only=False, paper_dir=None, all_neurons=False, d
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output_dir", type=Path)
-    parser.add_argument("--dataset", choices=("synthetic", "electricity"),
+    parser.add_argument("--dataset", choices=("synthetic",),
                         help="Require this dataset identity in the selected saved archive.")
     parser.add_argument("--supplement-only", action="store_true",
                         help="verify the archived verdict, then write only supplementary review artifacts")

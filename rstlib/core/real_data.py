@@ -1,25 +1,13 @@
-"""Versioned, chronological electricity forecasting data (NumPy only).
-
-Download is explicit, never an implicit side effect of an experiment. The raw
-UCI archive and prepared arrays remain outside git; manifests record provenance.
-"""
+"""Readers for prepared v1 forecast data used by the shared RNN code."""
 from __future__ import annotations
 
-import argparse
-import calendar
-import csv
 from functools import lru_cache
 import hashlib
-import io
 import json
 from pathlib import Path
-import urllib.request
-import zipfile
 
 import numpy as np
 
-SOURCE = "https://archive.ics.uci.edu/static/public/321/electricityloaddiagrams20112014.zip"
-DOI = "10.24432/C58C86"
 PREPARATION_VERSION = 1
 SPLITS = {"train": (0.0, .45), "probe": (.45, .50), "development": (.50, .65),
           "pilot": (.65, .80), "test": (.80, 1.0)}
@@ -31,69 +19,6 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
-
-
-def prepare_electricity(archive: Path, output: Path, clients: int = 16) -> dict:
-    """Training-only eligibility in a fixed ID-ordered pool; no outcome selection."""
-    if clients < 1 or clients > 370:
-        raise ValueError("clients must be between 1 and 370")
-    pool = min(370, max(32, 2 * clients))
-    values, dates, valid = [], [], []
-    with zipfile.ZipFile(archive) as z:
-        member = next(n for n in z.namelist() if n.endswith("LD2011_2014.txt"))
-        with z.open(member) as raw:
-            reader = csv.reader(io.TextIOWrapper(raw, encoding="utf-8-sig"), delimiter=";")
-            header = next(reader)
-            names = header[1:pool + 1]
-            for row in reader:
-                dates.append(np.datetime64(row[0]))
-                values.append([float(x.replace(",", ".")) for x in row[1:pool + 1]])
-    dates = np.asarray(dates, dtype="datetime64[m]")
-    # Raw timestamps label interval ends. Form consecutive four-interval hours.
-    count = len(values) // 4 * 4
-    x = np.asarray(values[:count], dtype=np.float64).reshape(-1, 4, pool).mean(axis=1)
-    dates = dates[:count].reshape(-1, 4)[:, -1]
-    valid = np.isfinite(x)
-    for col in range(pool):
-        positive = np.flatnonzero(x[:, col] > 0.0)
-        valid[:int(positive[0]) if positive.size else len(x), col] = False
-    # UCI encodes DST transitions as zeros/aggregated hours. Exclude entire
-    # transition days rather than interpreting those artefacts as input drift.
-    for year in range(2011, 2015):
-        for month in (3, 10):
-            last = calendar.monthrange(year, month)[1]
-            day = last - (calendar.weekday(year, month, last) + 1) % 7
-            mask = dates.astype("datetime64[D]") == np.datetime64(f"{year}-{month:02d}-{day:02d}")
-            valid[mask] = False
-    end = int(len(x) * SPLITS["train"][1])
-    means, scales, selected = [], [], []
-    for col in range(pool):
-        train = x[:end, col][valid[:end, col]]
-        if train.size < 1000 or float(np.std(train)) <= 1e-8:
-            continue
-        selected.append(col)
-        means.append(float(np.mean(train)))
-        scales.append(float(np.std(train)))
-        if len(selected) == clients:
-            break
-    if len(selected) != clients:
-        raise ValueError("fixed client pool lacks sufficient training-only eligible series")
-    x, valid = x[:, selected], valid[:, selected]
-    x = ((x - means) / scales).astype(np.float32)
-    output = Path(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(output, values=x, valid=valid, timestamps=dates.astype(np.int64))
-    manifest = {"dataset": "electricity", "preparation_version": PREPARATION_VERSION,
-                "source": SOURCE, "doi": DOI, "license": "CC-BY-4.0",
-                "raw_sha256": sha256(archive), "prepared_sha256": sha256(output),
-                "clients": [names[i] for i in selected], "candidate_pool": names,
-                "eligibility": "first IDs with >=1000 valid training hours and training std > 1e-8",
-                "frequency": "hourly_mean_kW", "splits": SPLITS,
-                "normalization": "per_client_training_only", "train_mean": means,
-                "train_std": scales, "hours": len(x),
-                "excluded": "preconnection intervals and whole Portuguese DST transition days"}
-    output.with_suffix(".json").write_text(json.dumps(manifest, indent=2) + "\n")
-    return manifest
 
 
 @lru_cache(maxsize=4)
@@ -218,29 +143,5 @@ def validate_forecast_config(cfg: dict) -> dict:
     return data_identity(cfg)
 
 
-def reveal_cutoff(cfg: dict, block: int, total_blocks: int) -> int:
-    lo, hi = split_bounds(cfg, str(cfg.get("real_evaluation_split", "test")))
-    start = lo + int(cfg["sequence_length"]) + int(cfg["base_delay"]) + 24
-    end = hi - int(cfg.get("forecast_score_hours", 168)) - int(cfg["base_delay"]) - 1
-    if end <= start or total_blocks < 1:
-        raise ValueError("real evaluation split cannot support reveal schedule")
-    return int(start + (end - start) * block / total_blocks)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archive", type=Path, default=Path("data/electricity.zip"))
-    parser.add_argument("--output", type=Path, default=Path("data/electricity.npz"))
-    parser.add_argument("--clients", type=int, default=16)
-    parser.add_argument("--download", action="store_true")
-    args = parser.parse_args()
-    if args.download and not args.archive.exists():
-        args.archive.parent.mkdir(parents=True, exist_ok=True)
-        tmp = args.archive.with_suffix(".partial")
-        urllib.request.urlretrieve(SOURCE, tmp)
-        tmp.replace(args.archive)
-    print(json.dumps(prepare_electricity(args.archive, args.output, args.clients), indent=2))
-
-
 if __name__ == "__main__":
-    main()
+    raise SystemExit("The electricity data preparation command has been retired.")
