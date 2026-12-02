@@ -59,8 +59,12 @@ class ReachExtensionTests(unittest.TestCase):
         self.assertEqual(calibrated['readout'], held_out['readout'])
         # A reviewed calibration still has to be supplied; matching coverage
         # alone cannot make the confirmation template executable.
-        with self.assertRaises(storage.CheckpointIntegrityError):
-            runner.calibration_evidence(validation, held_out, validation_path)
+        with tempfile.TemporaryDirectory() as temp:
+            isolated = Path(temp)/"protocols"/"exp3"/validation_path.name
+            isolated.parent.mkdir(parents=True)
+            isolated.write_bytes(validation_path.read_bytes())
+            with self.assertRaisesRegex(storage.CheckpointIntegrityError, "calibration evidence missing"):
+                runner.calibration_evidence(validation, held_out, isolated)
 
     def test_plan_only_retains_failures_and_never_restores_models(self):
         ids = self.protocol['selection']['candidate_ids']

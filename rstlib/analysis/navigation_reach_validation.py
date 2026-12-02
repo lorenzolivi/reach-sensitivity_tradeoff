@@ -63,7 +63,7 @@ def _network_summary(precision):
                 **{k: horizon[k] for k in ("log_reach", "log_reach_lower", "log_reach_upper")})
 
 
-def _join(extended_rows, chart, seeds, controls):
+def _join(extended_rows, chart, seeds, controls, *, compare_original=True):
     originals = {(r["candidate_id"], r["seed"]): r for r in chart}
     keys = {(cid, seed) for cid in controls for seed in seeds}
     if len(seeds) != 24 or {(r["candidate_id"], r["seed"]) for r in extended_rows} != keys:
@@ -82,11 +82,13 @@ def _join(extended_rows, chart, seeds, controls):
                 raise storage.CheckpointIntegrityError("completed measurement lacks model identity")
             if row["history_hashes"] != histories.setdefault(seed, row["history_hashes"]):
                 raise storage.CheckpointIntegrityError("control pairing of input histories differs")
-        native.append(origin)
         extended.append(dict(origin, reach_precision=precision, kernel_numerical_resolved=bool(precision)))
-        original_scores = origin.get("reach_precision") or {}
-        before = _network_summary(original_scores if origin.get("kernel_numerical_resolved", bool(original_scores)) else {})
         after = _network_summary(precision)
+        if compare_original:
+            native.append(origin)
+            scores = origin.get("reach_precision") or {}
+            before = _network_summary(scores if origin.get("kernel_numerical_resolved", bool(scores)) else {})
+            after.update({"original_" + k: v for k, v in before.items()})
         fit = (row.get("matched_spectrum") or {}).get("pooled_fit", {})
         information = origin.get("information_diagnostic")
         resolved = origin.get("origin_numerical_resolved", origin.get("numerical_resolved")) is True
@@ -95,7 +97,7 @@ def _join(extended_rows, chart, seeds, controls):
             log_stability=-math.log(origin["information_diagnostic"]) if resolved else None,
             chart_family_adequate=origin.get("family_adequate"),
             matched_family_adequate=fit.get("family_adequate"), matched_numerical_resolved=fit.get("numerical_resolved"),
-            **after, **{"original_"+k: v for k, v in before.items()}))
+            **after))
     return native, extended, points
 
 
@@ -125,21 +127,23 @@ def _rate_table(result):
     return rates
 
 
-def _census(points, cid):
+def _census(points, cid, *, compare_original=True):
     rows = [p for p in points if p["control_id"] == cid]
-    transitions = Counter((p["original_status"], p["status"]) for p in rows)
-    row = dict(control_id=cid, n=len(rows),
-        newly_identified=sum(p["original_status"] != "point" and p["status"] == "point" for p in rows),
-        newly_unresolved=sum(p["original_status"] == "point" and p["status"] != "point" for p in rows),
-        chart_family_adequate=sum(p["chart_family_adequate"] is True for p in rows),
-        matched_family_adequate=sum(p["matched_family_adequate"] is True for p in rows),
-        matched_numerical_resolved=sum(p["matched_numerical_resolved"] is True for p in rows))
-    for prefix in ("original_", ""):
+    row = dict(control_id=cid, n=len(rows))
+    if compare_original:
+        transitions = Counter((p["original_status"], p["status"]) for p in rows)
+        row.update(newly_identified=sum(n for (a, b), n in transitions.items() if a != "point" and b == "point"),
+                   newly_unresolved=sum(n for (a, b), n in transitions.items() if a == "point" and b != "point"))
+    row.update(chart_family_adequate=sum(p["chart_family_adequate"] is True for p in rows),
+               matched_family_adequate=sum(p["matched_family_adequate"] is True for p in rows),
+               matched_numerical_resolved=sum(p["matched_numerical_resolved"] is True for p in rows))
+    for prefix in (("original_", "") if compare_original else ("",)):
         statuses = Counter(p[prefix+"status"] for p in rows)
         row.update({prefix+s: statuses[s] for s in ("point", "right_censored", "left_censored", "nonmonotone", "unavailable")})
         row[prefix+"finite_band_upper"] = sum(p[prefix+"band_upper"] is not None for p in rows)
         row[prefix+"open_band_upper"] = len(rows)-statuses["unavailable"]-row[prefix+"finite_band_upper"]
-    row["transitions"] = {a+" to "+b: n for (a,b), n in sorted(transitions.items())}
+    if compare_original:
+        row["transitions"] = {a+" to "+b: n for (a,b), n in sorted(transitions.items())}
     return row
 
 
@@ -154,10 +158,10 @@ def _front_comparisons(controls, frozen_chart):
     return vertices, edges
 
 
-def analyze(results_root, source=None, output=None):
+def analyze(results_root, source=None, output=None, *, publication_only=False):
     root = Path(results_root).resolve()
     source = Path(source or resolve_navigation_run(root, "reach_validation", "full")).resolve()
-    output = Path(output or source.parent/"paired_analysis").resolve()
+    output = Path(output or source.parent / ("paper_front" if publication_only else "paired_analysis")).resolve()
     values = artifacts.load(source)
     plan, summary = values["plan"], values["summary"]
     chart = load_validation(root, "full")
@@ -187,30 +191,45 @@ def analyze(results_root, source=None, output=None):
             or values["reach_extension_identity"]["parent_manifest_sha256"] != storage._sha_file(bank/"network_manifest.json.gz")):
         raise storage.CheckpointIntegrityError("validation source, protocol or calibration identity differs")
     ids = protocol["selection"]["candidate_ids"]
-    native, extended, points = _join(values["results"], chart["records"], chart["seeds"], ids)
-    comparisons = [dict(first_control=a, second_control=b, path_axis=axis, role=role,
-                        front_pair=(role=="main")) for a,b,role,axis in SEGMENTS]
+    native, extended, points = _join(values["results"], chart["records"], chart["seeds"], ids,
+                                      compare_original=not publication_only)
     window = [plan["spectral_support"][k] for k in ("tau_min", "tau_max")]
-    opts = dict(replicates=2000, seed=20261427, comparisons=comparisons)
-    prior = exchange.analyze(native, [P1,P2,P3], window, **opts)
-    current = exchange.analyze(extended, [P1,P2,P3], window, **opts)
-    vertices, edges = _front_comparisons(current["controls"], chart["front"])
-    front = exchange.analyze(extended, vertices, window, replicates=2000, seed=20261427, comparisons=edges)
-    census = [_census(points, cid) for cid in ids]
+    opts = dict(replicates=2000, seed=20261427)
+    vertices = []
+
+    def adjacent_controls(rows):
+        # Record the observed front, including a possible single vertex with no edges.
+        boundary, edges = _front_comparisons(rows, chart["front"])
+        vertices.extend(boundary)
+        return edges
+
+    front = exchange.analyze(extended, [P1, P2, P3], window, comparisons=adjacent_controls, **opts)
+    controls = front["controls"]
+    census = [_census(points, cid, compare_original=not publication_only) for cid in ids]
     sampled_controls = [
         dict(control_id=row["candidate_id"], kappa=row["kappa_act"], eta=row["eta_G"],
              remeasured=row["candidate_id"] in ids)
         for row in sorted(chart["candidates"], key=lambda c: (c["kappa_act"], c["eta_G"]))
     ]
     summary_fields = ("alpha", "test_samples", "warmup_steps", "taus", "fitting_blocks", "ridge")
-    report = dict(controls=current["controls"], contrasts=_rate_table(current), seed_pairs=current["seed_pairs"],
-        network_points=points, census=census, original_controls=prior["controls"], original_contrasts=_rate_table(prior),
-        sampled_controls=sampled_controls, boundary=vertices,
-        front_contrasts=_rate_table(front), front_seed_pairs=front["seed_pairs"],
-        front_scope="Development-admissible controls measured with one extended probe; observed adjacency held fixed for pointwise rate intervals.",
+    tables = dict(controls=controls, network_points=points, census=census,
+                  front_contrasts=_rate_table(front), front_seed_pairs=front["seed_pairs"])
+    if publication_only:
+        for row in controls:
+            del row["on_registered_front"]
+            row["on_empirical_front"] = row["control_id"] in vertices
+    else:
+        comparisons = [dict(first_control=a, second_control=b, path_axis=axis, role=role,
+                            front_pair=(role=="main")) for a,b,role,axis in SEGMENTS]
+        prior = exchange.analyze(native, [P1,P2,P3], window, comparisons=comparisons, **opts)
+        current = exchange.analyze(extended, [P1,P2,P3], window, comparisons=comparisons, **opts)
+        tables.update(contrasts=_rate_table(current), seed_pairs=current["seed_pairs"],
+                      original_controls=prior["controls"], original_contrasts=_rate_table(prior))
+    report = dict(**tables, sampled_controls=sampled_controls, boundary=vertices,
+        front_scope="Development-admissible controls measured with a common probe; observed adjacency held fixed for pointwise rate intervals.",
         front_declaration_at_measurement=(storage._sha_file(FRONT_DECLARATION) in protocol["notes"]),
         recipe={k: plan["settings"]["readout"][k] for k in summary_fields},
-        bootstrap={k: current["metadata"][k] for k in ("bootstrap", "bootstrap_seed", "bootstrap_replicates",
+        bootstrap={k: front["metadata"][k] for k in ("bootstrap", "bootstrap_seed", "bootstrap_replicates",
             "percentile_method", "coordinate_medians", "bounds", "uncertainty_scope", "infinity_encoding")},
         provenance=dict(phase=plan["phase"], summary=summary, parent_bank=plan["parent_records_sha256"],
             sha256={str(p.relative_to(root) if p.is_relative_to(root) else p):storage._sha_file(p) for p in
@@ -220,9 +239,8 @@ def analyze(results_root, source=None, output=None):
             front_declaration_sha256=storage._sha_file(FRONT_DECLARATION),
             analysis_code_sha256={p.name:storage._sha_file(p) for p in (Path(__file__), Path(exchange.__file__))}))
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("controls", "front_contrasts", "front_seed_pairs", "contrasts", "original_controls",
-                 "original_contrasts", "census", "network_points", "seed_pairs"):
-        _write_csv(output/(name+".csv"), report[name])
+    for name, rows in tables.items():
+        _write_csv(output/(name+".csv"), rows)
     _write_json(output/"reach_validation.json", report)
     return output
 
@@ -232,5 +250,6 @@ if __name__ == "__main__":
     parser.add_argument("--results-root", type=Path, default=ROOT/"results")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--publication-only", action="store_true", help="write only the uniform front and its paired rates")
     args = parser.parse_args()
-    print(analyze(args.results_root, args.source, args.output))
+    print(analyze(args.results_root, args.source, args.output, publication_only=args.publication_only))

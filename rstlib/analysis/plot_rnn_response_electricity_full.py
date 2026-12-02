@@ -81,10 +81,9 @@ def audit_endpoints(root, cfg, summary, frozen, tables):
     """Replay fit decisions and primary endpoint definitions from saved tables."""
     if frozen is None:
         return
-    from rstlib.experiments.rnn_response import freeze_predictions
     fit=[_typed(row) for row in tables["fit_origins"]]
     responses=[_typed(row) for row in _rows(root/"fit_responses.csv")]
-    replayed=freeze_predictions(fit,responses,cfg)
+    replayed=holding.freeze_predictions(fit,responses,cfg)
     # Reconstruct the additional fields recorded by the v1 electricity protocol.
     replayed.update(
         workflow_contract=CONTRACT, dataset="electricity", calendar_partition="development",

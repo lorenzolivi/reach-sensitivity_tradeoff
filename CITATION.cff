@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "The Reach–Sensitivity Trade-Off in the Learning Dynamics of Recurrent Neural Networks"
+title: "A Pareto Front of Control Targets for the Learning Dynamics of Recurrent Neural Networks"
 message: "Please cite this software using the metadata below. The arXiv link will be added when available."
 authors:
   - family-names: Livi

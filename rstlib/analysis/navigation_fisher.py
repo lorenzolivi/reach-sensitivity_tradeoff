@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SPECTRAL_FIELDS = ("beta", "information", "variance", "mean_log_tau", "ks", "ks_uniform",
                    "beta_times_width", "truncation_ratio", "ratio", "local_gamma_c",
                    "uniform_mean_ratio", "uniform_variance_ratio", "tau_95")
+QUALITY_FIGURE_NAMES = ("exp3_fisher_information_variance.png", "exp3_fisher_variance_ratio.png",
+                        "exp3_fisher_ks_distances.png")
 
 
 def _finite(value):
@@ -302,34 +304,92 @@ def cap_sweep(bank_summary, ceiling, gain_floor):
 
 
 def _figures(report, output, dpi):
+    render_quality_figures(report, output, dpi)
+    render_cap_path(report["cap_path"], output/"exp3_fisher_cap_path.png", dpi)
+
+
+def render_quality_figures(report, output, dpi=600):
+    """Render the spectral levels, per-network variance ratios and KS distances from saved control means."""
+    from itertools import cycle
     import matplotlib.pyplot as plt
-    with plt.rc_context({"font.family":"serif","mathtext.fontset":"stix","font.size":12}):
-        fig,axes=plt.subplots(1,3,figsize=(11.5,3.7))
-        colors={k:c for k,c in zip(sorted({r['kappa_act'] for r in report['controls']}),('#247a78','#ce7730','#725c9c'))}
-        for drift,color in colors.items():
-            rows=sorted([r for r in report['controls'] if r['kappa_act']==drift],key=lambda r:r['eta_G'])
-            for field,ax in [('information',axes[0]),('variance',axes[0]),('ratio',axes[1]),('ks_uniform',axes[2]),('ks',axes[2])]:
-                good=[r for r in rows if _finite(r['metrics']['beta']['mean']) and _finite(r['metrics'][field]['mean'])]
-                x=[r['metrics']['beta']['mean'] for r in good];y=[r['metrics'][field]['mean'] for r in good]
-                ax.plot(x,y,'o-' if field in ('information','ratio','ks_uniform') else 's--',color=color,ms=3.5,lw=1.1,
-                        label=rf'$\kappa_{{\rm act}}={drift:g}$' if field in ('information','ratio','ks_uniform') else None)
-                for point,mean,row in zip(x,y,good):
-                    low,high=row['metrics'][field]['interval']
-                    if _finite(low) and _finite(high):ax.plot([point,point],[low,high],color=color,lw=.6)
-        axes[0].axhline(report['window']['information_ceiling'],ls=':',color='.4',lw=.8)
-        axes[0].set_ylabel('Information / empirical variance');axes[0].set_title('(a) Solid: fitted information\nDashed: empirical variance',fontsize=12)
-        axes[1].axhline(1.,ls=':',color='.4',lw=.8);axes[1].set_ylabel(r'$\widehat V/\mathcal{I}_c(\widehat\beta_T)$');axes[1].set_title('(b) Empirical / fitted variance',fontsize=12)
-        axes[2].set_ylabel('KS distance');axes[2].set_title('(c) Solid: log-uniform\nDashed: fitted canonical law',fontsize=12)
-        for ax in axes:ax.set_xlabel(r'$\widehat\beta_T$');ax.spines[['top','right']].set_visible(False)
-        axes[1].legend(frameon=False,fontsize=10)
-        fig.tight_layout();fig.savefig(output/'exp3_fisher_quality.png',dpi=dpi,facecolor='white');plt.close(fig)
-        fig,ax=plt.subplots(figsize=(6.5,3.7))
-        for floor,color,label in [(False,'#ce7730','Common requirements'),(True,'#247a78','Common requirements + response floor')]:
-            rows=[r for r in report['cap_path'] if r['with_response_floor']==floor]
-            ax.step([r['information_cap'] for r in rows],[r['selected_mean_information'] if r['selected_mean_information'] is not None else np.nan for r in rows],where='post',color=color,label=label)
-        ax.set(xlabel=r'Information cap $\mathcal{I}_{\max}$',ylabel=r'Selected mean information $\bar{\mathcal{I}}_a$')
-        ax.legend(frameon=False,fontsize=10);ax.spines[['top','right']].set_visible(False)
-        fig.tight_layout();fig.savefig(output/'exp3_fisher_cap_path.png',dpi=dpi,facecolor='white');plt.close(fig)
+    from matplotlib.lines import Line2D
+
+    palette = ("#247a78", "#ce7730", "#725c9c")
+    drifts = sorted({row["kappa_act"] for row in report["controls"]})
+    groups = []
+    for drift, color in zip(drifts, cycle(palette)):
+        controls = sorted((row for row in report["controls"] if row["kappa_act"] == drift),
+                          key=lambda row: row["eta_G"])
+        groups.append((drift, color, controls))
+
+    panels = (
+        (QUALITY_FIGURE_NAMES[0], r"Mean variance of $\log(\tau/\tau_{\min})$",
+         (("information", r"Fitted $\mathcal{I}_c(\widehat\beta_T)$"), ("variance", r"Empirical $\widehat V$")),
+         (report["window"]["information_ceiling"], r"Fisher ceiling $c^2/12$")),
+        (QUALITY_FIGURE_NAMES[1], r"Mean ratio $\langle\widehat V/\mathcal{I}_c(\widehat\beta_T)\rangle$",
+         (("ratio", None),), (1., "Equal variances")),
+        (QUALITY_FIGURE_NAMES[2], "Mean KS distance",
+         (("ks_uniform", r"Log-uniform $K_0$"), ("ks", r"Fitted law $K_{\rm fit}$")), None),
+    )
+    styles = (dict(linestyle="-", marker="o"), dict(linestyle="--", marker="s", markerfacecolor="white"))
+    output = Path(output)
+    with plt.rc_context({"font.family": "serif", "mathtext.fontset": "stix", "font.size": 12}):
+        for name, ylabel, series, reference in panels:
+            fig, ax = plt.subplots(figsize=(5.5, 3.7))
+            fig.subplots_adjust(left=.145, right=.975, bottom=.265, top=.855)
+            keys = []
+            for (field, label), style in zip(series, styles):
+                if label:
+                    keys.append(Line2D([], [], color=".22", label=label, **style, ms=4, lw=1.3))
+                for _, color, controls in groups:
+                    points = [(row["metrics"]["beta"]["mean"], row["metrics"][field]) for row in controls]
+                    points = [(x, metric) for x, metric in points if _finite(x) and _finite(metric["mean"])]
+                    ax.plot([x for x, _ in points], [metric["mean"] for _, metric in points],
+                            color=color, **style, ms=4, lw=1.3, mew=.9)
+                    for x, metric in points:
+                        low, high = metric["interval"]
+                        if _finite(low) and _finite(high):
+                            ax.vlines(x, low, high, color=color, lw=.8)
+            if reference:
+                value, label = reference
+                keys.append(ax.axhline(value, linestyle=":", color=".35", linewidth=1.1, label=label))
+            ax.margins(y=.07)
+            ax.set(xlabel=r"Mean fitted exponent $\langle\widehat\beta_T\rangle$", ylabel=ylabel)
+            ax.spines[["top", "right"]].set_visible(False)
+            # Anchor the baseline to the axes box. Refitting a spectrum can
+            # change the last bit of beta and move a data-scaled spine by a pixel.
+            ax.spines["bottom"].set_transform(ax.transAxes)
+            ax.spines["bottom"].set_bounds(0., 1.)
+            fig.legend(handles=keys, loc="upper center", ncol=len(keys), frameon=False, fontsize=11,
+                       columnspacing=1.5, handlelength=1.8, handletextpad=.5)
+            drift_keys = [Line2D([], [], color=color, lw=2, label=rf"$\kappa_{{\rm act}}={drift:g}$")
+                          for drift, color, _ in groups]
+            if drift_keys:
+                fig.legend(handles=drift_keys, loc="lower center", ncol=len(drift_keys), frameon=False,
+                           fontsize=11, columnspacing=1.5, handlelength=1.8, handletextpad=.5)
+            fig.savefig(output/name, dpi=dpi, facecolor="white")
+            plt.close(fig)
+
+
+def render_cap_path(cap_path, path, dpi=600):
+    """Plot the selected control's fitted information at each tested cap."""
+    import matplotlib.pyplot as plt
+    with plt.rc_context({"font.family": "serif", "mathtext.fontset": "stix", "font.size": 12}):
+        fig, ax = plt.subplots(figsize=(6.5, 3.7))
+        for floor, color, style in ((False, "#ce7730", "-"), (True, "#247a78", "--")):
+            rows = [row for row in cap_path if row["with_response_floor"] == floor]
+            label = (f"With a response floor of {rows[0]['gain_floor']:g}" if floor
+                     else "Without a response floor")
+            ax.step([row["information_cap"] for row in rows],
+                    [row["selected_mean_information"] for row in rows],
+                    where="post", color=color, linestyle=style, label=label)
+        ax.set(xlabel=r"Maximum allowed Fisher information $\mathcal{I}_{\max}$",
+               ylabel="Mean fitted Fisher information\nat the selected control")
+        ax.legend(frameon=False, fontsize=11, loc="upper left")
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        fig.savefig(path, dpi=dpi, facecolor="white")
+        plt.close(fig)
 
 
 def analyze(bundle, output, *, replicates=2000, seed=20261427, dpi=600):
@@ -399,7 +459,7 @@ def analyze(bundle, output, *, replicates=2000, seed=20261427, dpi=600):
         Path(__file__), Path(navigation_information_check.__file__), ROOT/'diagnostics/canonical_scaling_exchange.py',
         ROOT/'rstlib/analysis/plot_navigation_front.py', ROOT/'rstlib/core/navigation_artifacts.py',
         ROOT/'rstlib/core/forced_spectrum.py', Path(nav.__file__), Path(storage.__file__))}
-    report['artifact_sha256']={p.name:storage._sha_file(p) for p in sorted(output.iterdir()) if p.is_file() and p.name not in ('fisher_review.json','fisher_report.txt')}
+    report['artifact_sha256']={p.name:storage._sha_file(p) for p in sorted(output.iterdir()) if p.is_file() and p.name not in ('fisher_review.json','fisher_report.txt','exp3_fisher_quality.png')}
     _write_json(output/'fisher_review.json',report)
     lines=[f"Experiment 3 Fisher-side saved-data review ({report['phase']})",'',
         f"Planned: {len(rows)} networks at {len(controls)} controls; {report['numerical_failures']} numerical failures retained.",

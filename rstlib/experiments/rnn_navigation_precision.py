@@ -185,10 +185,10 @@ def load_precision(source, reach_source, directory, profile, *, verify_chunks=Fa
     from rstlib.experiments.navigation_amendment import source_review, preserve_historical_review
     import_review = source_review(identity.get("sources"), sources(), purpose="measurement")
     expected["source_review"] = preserve_historical_review(plan["source_review"], parent["source_hashes"])
-    # Absolute source/output locations and the recorded prospective scan are
+    # Source/output locations and the recorded prospective scan are
     # metadata. Their archived bytes remain pinned; relocation does not edit them.
     portable = lambda p: {k: v for k, v in p.items() if k not in
-        {"source", "reach_source", "output", "prospective_review"}}
+        {"source", "reach_source", "output", "parent_relative_path", "reach_relative_path", "prospective_review"}}
     if (identity.get("plan") != plan or portable(plan) != portable(expected)
             or summary.get("status") != "complete" or summary.get("contract") != CONTRACT
             or summary.get("planned_origins") != len(selected)

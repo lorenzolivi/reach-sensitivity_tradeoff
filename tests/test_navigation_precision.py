@@ -180,6 +180,11 @@ class PrecisionArchiveTests(unittest.TestCase):
                 resumed = runner.run(source, output, "smoke", reach_source=reach, resume=True)
             self.assertEqual(resumed["results_sha256"], summary["results_sha256"])
             self.assertEqual(before, {str(p.relative_to(output)): storage._sha_file(p) for p in output.rglob("*.npz")})
+            moved = Path(tmp)/"renamed"/"precision"
+            moved.parent.mkdir()
+            output = output.rename(moved)
+            relocated, _, _, _ = runner.load_precision(source, reach, output, "smoke", verify_chunks=True)
+            self.assertEqual(relocated, rows)
             first = next((output/"measurements").iterdir())
             chunk = next(first.glob("test*.npz"))
             chunk.write_bytes(b"corrupt")

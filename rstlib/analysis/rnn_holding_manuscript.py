@@ -29,6 +29,7 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
 import numpy as np
+from rstlib.core.rnn_holding import campaign_seeds
 
 COLORS = {"rsb": "#247a78", "fisher": "#336eaa"}
 STATE_COLORS = {"pass": "#247a78", "violation": "#c66c34", "unknown": "#dedede"}
@@ -132,18 +133,31 @@ def summary3(values):
 
 def build_analysis(inputs):
     cfg = inputs.json("resolved_config.json")
-    archived = inputs.json("analysis_summary.json")
-    inputs.json("summary.json")
+    campaign = inputs.json("summary.json")
+    if campaign.get("status") != "complete":
+        raise ValueError(f"Acquisition and maintenance comparison unavailable: campaign status {campaign.get('status')}.")
     inputs.json("source_hashes.json")
     frozen = inputs.json("frozen_predictions.json")
+    if inputs.hashes["frozen_predictions.json"] != campaign["frozen_predictions_sha256"]:
+        raise ValueError("Frozen predictions differ from the completed campaign.")
+    selection = frozen["selection"]
+    missing = [s for s in COLORS if selection.get(s) is None]
+    if missing:
+        raise ValueError(f"No eligible control for {', '.join(missing)}; the paired comparison is unavailable.")
+    budgets = [b for b in ("primary", "secondary") if frozen["command_budgets"].get(b)]
+    if (inputs.root / "analysis_summary.json").is_file():
+        archived = inputs.json("analysis_summary.json")
+    else:
+        from rstlib.analysis.rnn_holding import analyze
+        archived = analyze(inputs.root)
     timeline = inputs.csv("timeline.csv")
     trials = inputs.csv("trials.csv")
     origins = inputs.csv("validation_origins.csv")
     kernels = inputs.csv("kernel_curves.csv")
-    seeds = [int(cfg["seed"] + 1000000 + i * cfg["network_seed_stride"]) for i in range(cfg["evaluation_seeds"])]
+    seeds = campaign_seeds(cfg, "validation")
     deadline, final = cfg["blocks_per_phase"], cfg["blocks_per_phase"] + cfg["command_hold_blocks"]
     paths, trial_by, target_by = {}, {}, {}
-    for budget, strategy, mode in itertools.product(("primary", "secondary"), ("rsb", "fisher"), ("on", "off")):
+    for budget, strategy, mode in itertools.product(budgets, COLORS, ("on", "off")):
         if budget == "secondary" and mode == "off":
             continue
         for seed in seeds:
@@ -151,7 +165,7 @@ def build_analysis(inputs):
             paths[key] = sorted((r for r in timeline if (r["command_budget"], r["strategy"], r["controller_mode"], r["seed"]) == key), key=lambda r: r["block"])
             trial_by[key] = next((r for r in trials if (r["command_budget"], r["strategy"], r["controller_mode"], r["seed"]) == key), {})
     forecasts, arrivals, pair_rows, hold_rows = [], [], [], []
-    for budget, strategy, seed in itertools.product(("primary", "secondary"), ("rsb", "fisher"), seeds):
+    for budget, strategy, seed in itertools.product(budgets, COLORS, seeds):
         filename = f"commands/{budget}/target_{strategy}_{seed}.json"
         target = inputs.json(filename) if (inputs.root / filename).exists() else None
         target_by[budget, strategy, seed] = target
@@ -183,7 +197,7 @@ def build_analysis(inputs):
                                   law_state=law, task_state=task, observation_status=state,
                                   short_score=score, task_threshold=threshold, family_ks=r.get("family_ks"),
                                   joint_success=trial.get("joint_success")))
-    for budget in ("primary", "secondary"):
+    for budget in budgets:
         for i, seed in enumerate(seeds, 1):
             pair = dict(budget=budget, seed_index=i, seed=seed)
             for strategy in ("rsb", "fisher"):
@@ -193,7 +207,7 @@ def build_analysis(inputs):
             pair_rows.append(pair)
     assert sum(r["joint_pair_resolved"] for r in pair_rows if r["budget"] == "primary") == archived["primary"]["n_resolved"]
     forecast_summary = []
-    for budget, strategy in itertools.product(("primary", "secondary"), ("rsb", "fisher")):
+    for budget, strategy in itertools.product(budgets, COLORS):
         selected = [r for r in forecasts if (r["budget"], r["strategy"]) == (budget, strategy)]
         forecast_summary.append(dict(budget=budget, strategy=strategy, n_planned=len(seeds),
             n_available=sum(r["forecast_available"] for r in selected),
@@ -220,45 +234,55 @@ def build_analysis(inputs):
             tail_mass_min=min(mass), tail_mass_max=max(mass), tail_mass_range=max(mass) - min(mass),
             fitted_family_ks_median=float(np.median(family))))
     drift_rows, drift_summary = [], []
-    for strategy, eta in (("rsb", .003), ("fisher", .081)):
+    for strategy in COLORS:
+        control_index = selection[strategy]["control_index"]
         group = []
         for seed in seeds:
-            origin = next(r for r in origins if r["control_value"] == eta and r["seed"] == seed)
+            origin = next(r for r in origins if r["control_index"] == control_index and r["seed"] == seed)
             path = paths["primary", strategy, "off", seed]
             floor = [r for r in path if r.get("beta_hat") is not None and r["beta_hat"] <= cfg["beta_resolution_floor"]]
-            already = origin["beta_hat"] is not None and origin["beta_hat"] <= cfg["beta_resolution_floor"]
+            already = origin["beta_hat"] <= cfg["beta_resolution_floor"] if origin["beta_hat"] is not None else None
             first = floor[0] if floor else {}
             row = dict(strategy=strategy, seed=seed, origin_beta=origin["beta_hat"], already_below_floor=already,
-                ever_observed_below_floor=bool(floor), new_crossing=bool(floor) and not already,
+                ever_observed_below_floor=bool(floor), new_crossing=bool(floor) and already is False,
                 first_floor_block=first.get("block"), first_floor_short_score=first.get("short_score"),
                 first_floor_ceiling=first.get("transport_ceiling_fraction"), n_observed_blocks=len(path),
                 horizon_complete=len(path) == final)
             group.append(row)
         drift_rows += group
-        drift_summary.append(dict(strategy=strategy, planned=len(seeds), initially_below=sum(r["already_below_floor"] for r in group),
+        drift_summary.append(dict(strategy=strategy, planned=len(seeds), initially_below=sum(r["already_below_floor"] is True for r in group),
             new_crossings=sum(r["new_crossing"] for r in group), ever_below=sum(r["ever_observed_below_floor"] for r in group),
             incomplete_without_crossing=sum(not r["horizon_complete"] and not r["ever_observed_below_floor"] for r in group),
             scope="Projection-resolution floor, not a test of critical-regime disappearance or functional failure."))
     reach_rows, reach_summary = [], []
+    scores = {(r["control_index"], r["tau"], r["seed"]): r["score"]
+              for r in kernels if r["phase"] == "validation"}
     for tau in cfg["reach_primary_taus"]:
         for seed in seeds:
             row = dict(seed=seed, tau=tau)
-            for strategy, index in (("rsb", 0), ("fisher", 3)):
-                found = next(r for r in kernels if r["phase"] == "validation" and r["control_index"] == index and r["seed"] == seed and r["tau"] == tau)
-                row[strategy] = found["score"]
-            row["fisher_minus_rsb"] = row["fisher"] - row["rsb"]
+            for strategy in COLORS:
+                row[strategy] = scores.get((selection[strategy]["control_index"], tau, seed))
+            row["fisher_minus_rsb"] = (row["fisher"] - row["rsb"]
+                                       if row["fisher"] is not None and row["rsb"] is not None else None)
             reach_rows.append(row)
         these = [r for r in reach_rows if r["tau"] == tau]
+        differences = [r["fisher_minus_rsb"] for r in these if r["fisher_minus_rsb"] is not None]
         saved = next(r for r in archived["reach"]["cells"] if r["tau"] == tau)
-        assert np.isclose(np.mean([r["fisher_minus_rsb"] for r in these]), saved["estimate"])
-        reach_summary.append(dict(tau=tau, n=len(these), rsb_median=np.median([r["rsb"] for r in these]),
-            fisher_median=np.median([r["fisher"] for r in these]), paired_median=np.median([r["fisher_minus_rsb"] for r in these]),
+        if not np.allclose([r["fisher_minus_rsb"] if r["fisher_minus_rsb"] is not None else np.nan for r in these],
+                           np.array(saved["differences"], dtype=float), equal_nan=True):
+            raise ValueError("The reach analysis does not match the paired scores at the frozen control settings.")
+        medians = {}
+        for strategy in COLORS:
+            observed = [r[strategy] for r in these if r[strategy] is not None]
+            medians[strategy+"_median"] = float(np.median(observed)) if observed else None
+        reach_summary.append(dict(tau=tau, n=len(differences), **medians,
+            paired_median=float(np.median(differences)) if differences else None,
             archived_paired_mean=saved["estimate"], archived_mean_interval=saved["confidence_interval"],
-            positive_pairs=sum(r["fisher_minus_rsb"] > 0 for r in these), archived_holm_sign_p=saved["holm_sign_p"]))
+            positive_pairs=sum(d > 0 for d in differences), archived_holm_sign_p=saved["holm_sign_p"]))
     # Check raw finite-backward histories against the original diagnostic summary.
     diagnostics = archived["training_safeguard_diagnostics"]
     clipped_seeds, raw_steps, raw_clips = set(), 0, 0
-    for name, expected_hash in diagnostics["input_sha256"].items():
+    for name, expected_hash in diagnostics.get("input_sha256", {}).items():
         path = inputs.path(name)
         assert inputs.hashes[name] == expected_hash, f"Archived source changed: {name}"
         with np.load(path, allow_pickle=False) as arrays:
@@ -273,7 +297,7 @@ def build_analysis(inputs):
     assert raw_steps == sum(r["gradient_observed_steps"] for r in diagnostics["groups"])
     assert raw_clips == sum(r["gradient_clipped_steps"] for r in diagnostics["groups"])
     hold_summary = []
-    for budget in ("primary", "secondary"):
+    for budget in budgets:
         acquired = {s: {seed for seed in seeds if trial_by[budget, s, "on", seed].get("acquisition_event") is True}
                     for s in ("rsb", "fisher")}
         common = acquired["rsb"] & acquired["fisher"]
@@ -301,12 +325,16 @@ def build_analysis(inputs):
         archived_secondary_kl_auc=archived["secondary_kl_auc"], frozen_selection=frozen["selection"],
         corrected_forecast_summary=forecast_summary, off_drift=drift_summary, reach=reach_summary,
         conditional_hold_comparisons=hold_summary,
-        persistence_scope="Exploratory, post hoc, restricted to 19 successful primary RSB paths; correlated snapshots; no inferential threshold or equivalence claim.",
-        persistence={k: summary3([r[k] for r in persistence]) for k in persistence[0] if k not in ("seed", "n_windows", "n_pairs")},
-        gradient_audit=dict(raw_steps=raw_steps, clipped_steps=raw_clips, clipped_fraction=raw_clips / raw_steps,
+        persistence_scope=f"Exploratory, post hoc, restricted to {len(successes)} successful primary RSB paths; correlated snapshots; no inferential threshold or equivalence claim.",
+        persistence={k: summary3([r[k] for r in persistence]) for k in (persistence[0] if persistence else {})
+                     if k not in ("seed", "n_windows", "n_pairs")},
+        gradient_audit=dict(raw_steps=raw_steps, clipped_steps=raw_clips, clipped_fraction=raw_clips / raw_steps if raw_steps else None,
             clipped_seed_ids=sorted(clipped_seeds), groups=diagnostics["groups"],
             scope=diagnostics["scope"]), source_provenance_note="The archived analysis and source hashes remain historical inputs; current manuscript generator hash is recorded separately.")
-    return dict(cfg=cfg, archived=archived, seeds=seeds, paths=paths, trial_by=trial_by,
+    if "secondary" not in budgets:
+        summary["secondary_budget_status"] = frozen["command_budgets"]["status"]
+    return dict(cfg=cfg, archived=archived, seeds=seeds, budgets={b: frozen["command_budgets"][b] for b in budgets},
+        paths=paths, trial_by=trial_by,
         target_by=target_by, timeline=timeline, summary=summary, pairs=pair_rows, arrivals=arrivals,
         forecasts=forecasts, hold=hold_rows, persistence=persistence, persistence_pairs=persistence_pairs,
         drift=drift_rows, reach=reach_rows)
@@ -365,8 +393,11 @@ def render_tracking(data, out, files, budget):
 
 
 def render_acquisition(data, out, files):
-    fig, axes = plt.subplots(1, 2, figsize=(5.1, 4.2), sharey=True, layout="constrained")
-    for ax, budget in zip(axes, ("primary", "secondary")):
+    budgets = data["budgets"]
+    fig, axes = plt.subplots(1, len(budgets), figsize=(2.55 * len(budgets), 4.2),
+                             sharey=True, squeeze=False, layout="constrained")
+    axes = axes[0]
+    for ax, budget in zip(axes, budgets):
         for i, seed in enumerate(data["seeds"], 1):
             values = []
             for strategy, offset in (("rsb", -.16), ("fisher", .16)):
@@ -382,18 +413,24 @@ def render_acquisition(data, out, files):
                     ax.plot(r["extended_time"], y, marker="o", mfc="white", mec=COLORS[strategy], ms=3.6)
                 elif status == "right_censored":
                     ax.plot(16, y, marker=">", color=COLORS[strategy], ms=3.6)
-                    if budget == "primary":
+                    if budget == "primary" and r["extended_status"] == "right_censored":
                         ax.plot(28, y, marker=">", mfc="white", mec=COLORS[strategy], ms=3.6)
+                    elif budget == "primary":
+                        ax.plot(31, y, "x", color=COLORS[strategy], ms=3.6)
                 else:
                     ax.plot(31 if budget == "primary" else 18, y, "x", color=COLORS[strategy], ms=3.6)
             if len(values) == 2:
                 ax.plot([v[0] for v in values], [v[1] for v in values], color=".7", lw=.55, zorder=-1)
         ax.axvline(16.5, color=".6", ls="--", lw=.8)
         ax.set_xlabel(r"$T$")
-        ax.set_xlim(4, 32 if budget == "primary" else 19)
+        observed = [r["acquisition_time"] for r in data["arrivals"]
+                    if r["budget"] == budget and r["acquisition_time"] is not None]
+        ax.set_xlim(min([4] + [v - .5 for v in observed]), 32 if budget == "primary" else 19)
         ax.set_xticks([8, 16, 24, 31] if budget == "primary" else [6, 10, 14, 18],
                       ["8", "16", "24", "?"] if budget == "primary" else ["6", "10", "14", "?"])
-        ax.set_title(r"$u_{\max}$" if budget == "primary" else r"$2u_{\max}$", fontsize=11)
+        multiplier = budgets[budget]["multiplier"]
+        prefix = "" if multiplier == 1 else f"{multiplier:g}"
+        ax.set_title(rf"${prefix}u_{{\max}}$", fontsize=11)
         style(ax)
     axes[0].set(ylabel=r"$i$", ylim=(24.8, .2), yticks=[1, 4, 8, 12, 16, 20, 24])
     save(fig, out, "exp2_acquisition_times.png", files)
@@ -426,18 +463,28 @@ def render_spectra(inputs, data, out, files):
     seed, block = data["seeds"][0], cfg["blocks_per_phase"] + 1
     c = math.log(cfg["tau_max"] / cfg["tau_min"])
     for ax, strategy in zip(axes[:2], ("rsb", "fisher")):
-        tau = inputs.tau(f"commands/primary/seed{seed}_{strategy}_on_block{block}.npz").ravel()
-        y = np.sort(np.log(tau[(tau > cfg["tau_min"]) & (tau < cfg["tau_max"])] / cfg["tau_min"]))
-        row = next(r for r in data["paths"]["primary", strategy, "on", seed] if r["block"] == block)
-        grid = np.linspace(0, c, 350); beta = row["beta_hat"]
-        ax.step(y, np.arange(1, len(y) + 1) / len(y), where="post", color=COLORS[strategy], lw=1.6,
-                label=r"$\widehat F$")
-        ax.plot(grid, -np.expm1(-beta * grid) / -np.expm1(-beta * c), color=".35", ls="--", lw=1.2,
-                label=r"$F_{\widehat\beta_T,c}$")
+        filename = f"commands/primary/seed{seed}_{strategy}_on_block{block}.npz"
+        row = next((r for r in data["paths"]["primary", strategy, "on", seed] if r["block"] == block), {})
+        if row.get("valid") and not (inputs.root / filename).is_file():
+            raise ValueError(f"Spectrum missing for a resolved observation: {filename}")
+        if (inputs.root / filename).is_file():
+            tau = inputs.tau(filename).ravel()
+            y = np.sort(np.log(tau[(tau > cfg["tau_min"]) & (tau < cfg["tau_max"])] / cfg["tau_min"]))
+            if len(y):
+                ax.step(y, np.arange(1, len(y) + 1) / len(y), where="post", color=COLORS[strategy], lw=1.6,
+                        label=r"$\widehat F$")
+            beta = row.get("beta_hat")
+            if row.get("valid") and beta is not None:
+                grid = np.linspace(0, c, 350)
+                fitted = grid / c if beta == 0 else -np.expm1(-beta * grid) / -np.expm1(-beta * c)
+                ax.plot(grid, fitted, color=".35", ls="--", lw=1.2, label=r"$F_{\widehat\beta_T,c}$")
+        if not ax.lines:
+            ax.text(.5, .5, "Spectrum unavailable", transform=ax.transAxes, ha="center")
         ax.set(xlabel=r"$y$", ylabel=r"$F(y)$", xlim=(0, c), ylim=(0, 1.02))
         ax.set_title("RSB" if strategy == "rsb" else "F", fontsize=10)
         style(ax)
-    axes[0].legend(frameon=False, fontsize=8, loc="lower right")
+    if axes[0].lines:
+        axes[0].legend(frameon=False, fontsize=8, loc="lower right")
     ax = axes[2]
     for i, r in enumerate(data["persistence"]):
         offset = .1 * (i / max(1, len(data["persistence"]) - 1) - .5)
@@ -445,7 +492,10 @@ def render_spectra(inputs, data, out, files):
                 [r["max_pairwise_full_ks"], r["max_pairwise_tail_ks"], r["fitted_family_ks_median"]],
                 color=COLORS["rsb"], lw=.5, alpha=.35, marker="o", ms=2.3)
     ax.set_xticks([0, 1, 2], [r"$D_{\max}^{\mathrm{all}}$", r"$D_{\max}^{T}$", r"$K_{\mathrm{fit}}$"])
-    ax.set(ylabel=r"$D$", ylim=(0, .235)); style(ax)
+    if not data["persistence"]:
+        ax.text(.5, .5, "No successful primary RSB paths", transform=ax.transAxes, ha="center", fontsize=8)
+    top = max(.235, ax.dataLim.ymax * 1.05) if data["persistence"] else .235
+    ax.set(ylabel=r"$D$", ylim=(0, top)); style(ax)
     save(fig, out, "exp2_spectral_diagnostics.png", files)
 
 
@@ -454,16 +504,21 @@ def render_reach(data, out, files):
     for ax, tau in zip(axes, data["cfg"]["reach_primary_taus"]):
         rows = [r for r in data["reach"] if r["tau"] == tau]
         for i, r in enumerate(rows):
-            offset = .12 * (i / (len(rows) - 1) - .5)
-            ax.plot([offset, 1 + offset], [r["rsb"], r["fisher"]], color=".6", lw=.55, alpha=.6)
+            offset = .12 * (i / (len(rows) - 1) - .5) if len(rows) > 1 else 0
+            if r["fisher_minus_rsb"] is not None:
+                ax.plot([offset, 1 + offset], [r["rsb"], r["fisher"]], color=".6", lw=.55, alpha=.6)
             for j, s in enumerate(("rsb", "fisher")):
-                ax.scatter(j + offset, r[s], s=13, color=COLORS[s], alpha=.8, zorder=3)
+                if r[s] is not None:
+                    ax.scatter(j + offset, r[s], s=13, color=COLORS[s], alpha=.8, zorder=3)
         for j, s in enumerate(("rsb", "fisher")):
-            ax.plot(j, np.median([r[s] for r in rows]), marker="D", color="black", ms=4, zorder=5)
+            observed = [r[s] for r in rows if r[s] is not None]
+            if observed:
+                ax.plot(j, np.median(observed), marker="D", color="black", ms=4, zorder=5)
         ax.set_xticks([0, 1], [r"$\mathrm{RSB}$", r"$\mathrm{F}$"])
         ax.set_title(rf"$\tilde{{\tau}}={tau:g}$", fontsize=11)
         ax.set_yscale("symlog", linthresh=1)
-        ax.set_ylim(-800, 1.18)
+        floor = min(-800, ax.dataLim.ymin * 1.05) if np.isfinite(ax.dataLim.ymin) else -800
+        ax.set_ylim(floor, 1.18)
         ax.set_yticks([-100, -10, -1, 0, .5, 1], ["−100", "−10", "−1", "0", "0.5", "1"])
         ax.axhline(0, color=".5", lw=.8); style(ax)
     axes[0].set_ylabel(r"$q_{\tilde{\tau}}$")
@@ -475,12 +530,14 @@ def render(inputs, data, out):
     with plt.rc_context({"font.size": 10, "axes.labelsize": 11, "legend.fontsize": 8,
                          "font.family": "serif", "mathtext.fontset": "stix", "pdf.fonttype": 42}):
         fig = plt.figure(figsize=(8.7, .37))
-        handles = [Line2D([], [], color=COLORS[s], lw=2, label=l) for s, l in
-                   (("rsb", r"$\mathrm{RSB},\ \eta_G=0.003$"), ("fisher", r"$\mathrm{F},\ \eta_G=0.081$"))]
+        selection = data["summary"]["frozen_selection"]
+        handles = [Line2D([], [], color=COLORS[s], lw=2,
+                          label=rf"$\mathrm{{{label}}},\ \eta_G={selection[s]['control_value']:g}$")
+                   for s, label in (("rsb", "RSB"), ("fisher", "F"))]
         handles += [Line2D([], [], color=".35", ls=ls, label=label) for ls, label in (("-", "Controlled"), (":", "Uncontrolled"))]
         fig.legend(handles=handles, loc="center", ncol=4, frameon=False)
         save(fig, out, "exp2_control_legend.png", files)
-        for budget in ("primary", "secondary"):
+        for budget in data["budgets"]:
             render_tracking(data, out, files, budget)
         render_acquisition(data, out, files)
         render_hold(data, out, files)
@@ -504,7 +561,8 @@ def main():
               "persistence_diagnostics": data["persistence"], "autonomous_floor_crossings": data["drift"],
               "persistence_pairwise_distances": data["persistence_pairs"],
               "conditional_hold_comparisons": data["summary"]["conditional_hold_comparisons"],
-              "reach_scores": data["reach"], "clipping_groups": data["summary"]["gradient_audit"]["groups"]}
+              "reach_scores": data["reach"],
+              "clipping_groups": [dict(sorted(group.items())) for group in data["summary"]["gradient_audit"]["groups"]]}
     for name, rows in tables.items():
         write_csv(out / f"{name}.csv", rows)
     write_json(out / "manuscript_summary.json", data["summary"])

@@ -159,6 +159,110 @@ def _network(row):
     return result, np.column_stack((beta, chi, retention)).astype(float) if eligible else None
 
 
+def _paper_sample(records, planned_controls, planned_count):
+    """Keep the network as the unit, with tangent orientations paired within trajectory."""
+    measured = [row for row in records if row["status"] == "measured"]
+    checks = {}
+    ratios = []
+    converged_ratios = []
+    converged_chi = []
+    qualified = {key: set() for key in planned_controls}
+    coordinates = {key: [] for key in planned_controls}
+    for row in measured:
+        network, _ = _network(row)
+        final = row["convergence"][-1]
+        for key, passed in final["convergence_checks"].items():
+            checks[key] = checks.get(key, 0) + int(passed)
+        trajectories = row["matched_spectrum"]["trajectories"]
+        if trajectories and all(_finite(t.get("retention_exponent")) and t["retention_exponent"] != 0
+                                and _finite(t.get("late_exponent")) for t in trajectories):
+            ratio = float(np.mean([t["late_exponent"] / t["retention_exponent"] for t in trajectories]))
+            ratios.append(ratio)
+            if network["converged"]:
+                converged_ratios.append(ratio)
+        if network["converged"]:
+            converged_chi.append(network["late_exponent"])
+        if network["closure_eligible"]:
+            qualified[row["candidate_id"]].add(row["seed"])
+        coordinates[row["candidate_id"]].append((network["matched_beta_mean_trajectory_fit"], network["late_exponent"]))
+    means = {}
+    for key, points in coordinates.items():
+        beta = [b for b, _ in points if _finite(b)]
+        if beta:
+            means[key] = dict(measured_networks=len(points), matched_beta_networks=len(beta),
+                              mean_matched_beta=float(np.mean(beta)),
+                              mean_late_exponent=float(np.mean([chi for _, chi in points])))
+    return dict(planned_networks=planned_count, measured_networks=len(measured),
+        negative_late_estimates=sum(row["late_exponent"] < 0 for row in measured),
+        final_check_pass_counts=checks, converged_networks=len(converged_chi),
+        converged_with_adequate_spectra=sum(map(len, qualified.values())),
+        fully_qualified_paired_seeds=sorted(set.intersection(*qualified.values())) if qualified else [],
+        retention_ratio_networks=len(ratios),
+        median_network_retention_ratio=float(np.median(ratios)) if ratios else None,
+        converged_retention_ratio_range=[min(converged_ratios), max(converged_ratios)] if converged_ratios else None,
+        maximum_converged_late_exponent=max(converged_chi, default=None), control_means=means)
+
+
+def summarize_paper_lyapunov(validation_dir, calibration_dir):
+    """Reconstruct the native chart and the nine-origin calibration reported in the appendix."""
+    from rstlib.core.navigation_artifacts import verify_parent
+
+    validation = Path(validation_dir)
+    cfg, manifest, records, _ = verify_parent(validation, "full", stages=("validation",))
+    envelope = storage.read_json(validation / "frozen_navigation.json")
+    if _digest(envelope["payload"]) != envelope["sha256"] or manifest["frozen_sha256"] != envelope["sha256"]:
+        raise storage.CheckpointIntegrityError("native Lyapunov chart differs from the frozen validation chart")
+    candidates = envelope["payload"]["frozen"]["candidates"]
+    native = []
+    for record in records:
+        key, seed = record["candidate_id"], record["seed"]
+        receipt = storage.read_json(validation / "checkpoints" / "terminal" / f"{key}_s{seed}.json.gz")
+        payload = receipt["payload"]
+        if _digest(payload) != receipt["sha256"] or payload["records"] != [record]:
+            raise storage.CheckpointIntegrityError("native Lyapunov case receipt differs from the verified bank")
+        rows = [r for r in payload["lyapunov"] if r["dtype"] == "float32"]
+        if not rows and record["status"] == "numerical_failure" and record.get("lyapunov_exponent") is None:
+            continue
+        if len(rows) != 1:
+            raise storage.CheckpointIntegrityError("expected one native Lyapunov measurement per available origin")
+        row, = rows
+        if ((row["candidate_id"], row["seed"], row["model_sha256"]) != (key, seed, record["origin_model_sha256"])
+                or row.get("late_exponent") != record.get("lyapunov_exponent")
+                or row["converged"] != record.get("lyapunov_converged")):
+            raise storage.CheckpointIntegrityError("native Lyapunov measurement differs from its network")
+        native.append(row)
+    summary = _paper_sample(native, [c["candidate_id"] for c in candidates], len(records))
+    regular = {(c["kappa_index"], c["eta_index"]): c["candidate_id"]
+               for c in candidates if not c.get("supplemental_control")}
+    means = summary["control_means"]
+    edges = []
+    for (i, j), left in sorted(regular.items()):
+        for neighbor in ((i + 1, j), (i, j + 1)):
+            right = regular.get(neighbor)
+            if left in means and right in means:
+                delta_beta = means[right]["mean_matched_beta"] - means[left]["mean_matched_beta"]
+                delta_chi = means[right]["mean_late_exponent"] - means[left]["mean_late_exponent"]
+                edges.append(dict(first=left, second=right, delta_beta=delta_beta, delta_chi=delta_chi))
+    summary.update(adjacent_grid_comparisons=edges,
+        opposite_direction_edges=sum(e["delta_beta"] * e["delta_chi"] < 0 for e in edges),
+        maximum_control_mean_matched_beta=max((m["mean_matched_beta"] for m in means.values()), default=None),
+        settings=native[0]["settings"] if native else None, gate_tau_max=cfg["shared"]["gate_tau_max"])
+    plan, rows, provenance = load_archive(calibration_dir)
+    protocol_file = Path(__file__).resolve().parents[2] / "protocols/exp3/lyapunov_calibration.json"
+    declared = json.loads(protocol_file.read_text())
+    if (plan["profile"] != "full" or plan["stage"] != "development" or plan["protocol"] != declared
+            or plan["recipe"] != declared["measurement"]
+            or plan["parent_artifact_sha256"]["network_manifest.json"] != envelope["payload"]["development_manifest_sha256"]):
+        raise storage.CheckpointIntegrityError("Lyapunov calibration differs from the declared protocol or development bank")
+    calibration = _paper_sample(rows, {r["candidate_id"] for r in plan["selected_origins"]}, len(rows))
+    calibration["settings"] = plan["recipe"]
+    return dict(validation=summary, calibration=calibration,
+        ratio_definition="Within each network, mean over matched trajectories of late exponent divided by slowest-neuron retention exponent.",
+        chart_definition="Finite control means use available measurements without convergence filtering. Matched beta is the mean of per-trajectory fits.",
+        source_sha256=dict(validation_manifest=storage._sha_file(storage.resolve_artifact(validation / "network_manifest.json")),
+                           calibration=provenance["source_sha256"]))
+
+
 def _rectangles(controls):
     by_position = {(float(r["kappa_act"]), float(r["eta_G"])): i for i, r in enumerate(controls)}
     if len(by_position) != len(controls):

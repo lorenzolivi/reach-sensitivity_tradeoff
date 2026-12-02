@@ -314,7 +314,8 @@ def analyze(run_dir):
         responses = [v for v in paired_responses if v["control_index"] == i and v["elapsed_updates"] == max(cfg["response_times"])]
         r["gain"] = sample_summary([v.get("gain") if v["valid"] else None for v in responses],cfg,median=True,salt=i)
         physics.append(r)
-    reach = kernel_contrasts(rows(p/"kernel_curves.csv"),cfg)
+    control_indices = tuple(selected[s]["control_index"] if selected[s] else None for s in ("rsb", "fisher"))
+    reach = kernel_contrasts(rows(p/"kernel_curves.csv"), cfg, control_indices=control_indices)
     heldout = response_records(rows(p/"validation_responses.csv"),
                                cfg["probe_log_step"]*cfg["validation_probe_scale"],cfg)
     passive = []

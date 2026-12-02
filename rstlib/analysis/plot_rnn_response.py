@@ -40,17 +40,19 @@ def interval(values, cfg, planned, salt=0, threshold=None):
     return result
 
 
-def kernel_contrasts(kernel_rows, cfg):
+def kernel_contrasts(kernel_rows, cfg, *, control_indices=None):
     """Paired fresh-network contrasts; Holm family never selected from outcomes."""
     by = {(int(r["control_index"]), int(r["seed"]), r["tau"]): r["score"]
           for r in kernel_rows if r["phase"] == "validation"}
     declared = cfg.get("reach_primary_taus", [])
     family = declared or cfg["kernel_taus"]
+    if control_indices is None:
+        control_indices = (0, len(cfg["control_values"])-1)
     result = []
     for tau in cfg["kernel_taus"]:
         values = []
         for seed in campaign_seeds(cfg, "validation"):
-            lo, hi = (by.get((i, seed, tau)) for i in (0, len(cfg["control_values"])-1))
+            lo, hi = (by.get((i, seed, tau)) for i in control_indices)
             values.append(hi-lo if lo is not None and hi is not None and np.isfinite([lo, hi]).all() else None)
         item = interval(values, cfg, cfg["evaluation_seeds"], 91)
         nonzero = [v for v in values if v is not None and v != 0]

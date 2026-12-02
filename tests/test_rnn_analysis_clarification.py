@@ -1,7 +1,6 @@
 """Missing-sign bounds and publication output for the current paper analyses."""
 
 import itertools
-import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,7 +8,6 @@ import unittest
 import matplotlib.pyplot as plt
 from PIL import Image
 
-from plot import export_response_figures
 from rstlib.analysis import plot_rnn_response as analysis
 
 
@@ -51,7 +49,7 @@ class ReachSensitivityTests(unittest.TestCase):
 
 
 class PublicationFigureTests(unittest.TestCase):
-    def test_default_400_dpi_png_only_and_source_manifest(self):
+    def test_default_400_dpi_diagnostic_pngs(self):
         with tempfile.TemporaryDirectory() as temp:
             p = Path(temp)
             fig, ax = plt.subplots(figsize=(2, 1))
@@ -66,19 +64,6 @@ class PublicationFigureTests(unittest.TestCase):
             self.assertEqual(len(paths), 2)
             self.assertTrue(all(path.suffix == ".png" for path in paths))
             self.assertFalse(list(p.glob("*.pdf")))
-            for name in ("resolved_config", "source_hashes", "frozen_predictions", "analysis_summary"):
-                (p/f"{name}.json").write_text("{}")
-            dest = p/"paper"
-            self.assertEqual(export_response_figures(paths[:1], p, dest), [])
-            self.assertFalse(dest.exists())
-            exports = export_response_figures([path for path in paths if path.suffix == ".png"], p, dest)
-            self.assertEqual(len(exports), 3)
-            self.assertEqual(paths[0].read_bytes(), (dest/paths[0].name).read_bytes())
-            self.assertTrue(all(path.suffix == ".png" for path in dest.iterdir()))
-            self.assertEqual(exports[-1].parent, p)
-            provenance = json.loads(exports[-1].read_text())
-            self.assertEqual(len(provenance["source_sha256"]), 4)
-            self.assertEqual(len(provenance["figure_sha256"]), 2)
 
 
 if __name__ == "__main__":

@@ -83,7 +83,8 @@ class TwoProcessContractTests(unittest.TestCase):
         names = {p.relative_to(REPOSITORY_ROOT / "diagnostics").as_posix() for p in paths}
         self.assertEqual(names, {"__init__.py", "canonical_scaling_exchange.py",
                                  "retention_bridge.py", "retention_sources.py", "retention_analysis.py",
-                                 "navigation_information_check.py",
+                                 "navigation_information_check.py", "navigation_spectral_ccdf.py",
+                                 "mac_mps_check.py",
                                  "navigation_local_exchange.py", "navigation_local_exchange_report.py",
                                  "navigation_local_exchange_manuscript.py",
                                  "fisher_estimators.py", "rnn_decoupling.py"})

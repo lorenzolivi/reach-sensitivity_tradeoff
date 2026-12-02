@@ -162,14 +162,21 @@ def test_pareto_pipeline_links_fisher_review_only_for_validation(tmp_path, monke
         return image,dict(images={'front':str(image),'exchange':str(exchange_image)})
     monkeypatch.setattr(navigation_front_figure,'render',render)
     calls=[]
+    fisher_images = ('exp3_fisher_information_variance.png', 'exp3_fisher_variance_ratio.png',
+                     'exp3_fisher_ks_distances.png', 'exp3_fisher_cap_path.png')
     def analyze_fisher(actual,output,**kwargs):
         assert actual is bundle
         calls.append(kwargs)
         output.mkdir()
         (output/'fisher_review.json').write_text('{"status":"complete"}')
-        for name in ('exp3_fisher_quality.png', 'exp3_fisher_cap_path.png'):
+        for name in fisher_images:
             (output/name).write_bytes(name.encode())
     monkeypatch.setattr(fisher,'analyze',analyze_fisher)
+    if export:
+        with pytest.raises(ValueError, match="uniform validation front"):
+            front.analyze(tmp_path,phase=phase,replicates=200,seed=123,export_manuscript=True)
+        assert not calls and not (tmp_path/'latex/figures').exists()
+        return
     output=front.analyze(tmp_path,phase=phase,replicates=200,seed=123,export_manuscript=export)
     provenance=json.loads((output/'pareto_front_provenance.json').read_text())
     if phase=='validation':
@@ -179,18 +186,4 @@ def test_pareto_pipeline_links_fisher_review_only_for_validation(tmp_path, monke
         assert not calls and provenance['fisher_review'] is None
     destination = tmp_path/'latex/figures'
     receipt_path = output/'exp3_pareto_front_sources.json'
-    if export:
-        receipt = json.loads(receipt_path.read_text())
-        expected = {'exp3_pareto_front.png', 'exp3_relative_exchange.png'}
-        if phase == 'validation':
-            expected.update(('exp3_fisher_quality.png', 'exp3_fisher_cap_path.png'))
-            assert receipt['fisher_review_sha256'] == provenance['fisher_review']['sha256']
-        assert receipt['exported_image_sha256'] == {p.name:storage._sha_file(p) for p in destination.iterdir()}
-        assert {p.name for p in destination.iterdir()} == expected
-        for name in ('exp3_pareto_front.png', 'exp3_relative_exchange.png'):
-            assert (destination/name).read_bytes() == (output/name).read_bytes()
-            assert provenance['artifact_sha256'][name] == storage._sha_file(output/name)
-        assert receipt['image_sha256'] == storage._sha_file(destination/'exp3_pareto_front.png')
-        assert receipt['analysis_provenance_sha256'] == storage._sha_file(output/'pareto_front_provenance.json')
-    else:
-        assert not destination.exists() and not receipt_path.exists()
+    assert not destination.exists() and not receipt_path.exists()

@@ -50,6 +50,42 @@ def require_empty_output(output_dir):
             raise SystemExit("experiment requires an empty output directory; no automatic retry or overwrite")
 
 
+def run_legacy_decoupling_cli(experiment, argv=None):
+    """Preserve the historical combined diagnostic entry point."""
+    parser = argparse.ArgumentParser(description=experiment.__doc__)
+    parser.add_argument("--profile", choices=("smoke", "full"), default="smoke")
+    parser.add_argument("--dataset", choices=("synthetic",), default="synthetic")
+    parser.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
+    parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument("--plan-only", action="store_true", help="print sample-size assumptions and budget; no training or files")
+    parser.add_argument("--output-dir", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        cfg = experiment.configuration(args.profile, args.device, args.seed, dataset=args.dataset)
+    except (ValueError, FileNotFoundError, KeyError) as error:
+        parser.error(str(error))
+    if not 0 <= cfg["seed"] or experiment.replica_seed(cfg, cfg["replicas"]-1) >= 2**31-50000000:
+        parser.error("seed outside supported range")
+    if args.plan_only:
+        print(json.dumps(experiment.plan(cfg), indent=2))
+        return
+    output = (args.output_dir or experiment.ROOT/"results"/decoupling_run_name(args.profile)).resolve()
+    if output.exists() and any(output.iterdir()):
+        parser.error("output is nonempty; choose a fresh directory")
+    output.mkdir(parents=True, exist_ok=True)
+    with (output/"run.log").open("w") as log, redirect_stdout(experiment.Tee(sys.stdout, log)), redirect_stderr(experiment.Tee(sys.stderr, log)):
+        print(f"[start] {datetime.now(timezone.utc).isoformat()} output={output}")
+        try:
+            experiment.run(cfg, output)
+            from rstlib.analysis.plot_rnn_decoupling import analyze
+            analyze(output)
+        except BaseException:
+            traceback.print_exc()
+            print("[exit] status=1", flush=True)
+            raise SystemExit(1)
+        print(f"Report: {output/'report.md'}\n[exit] status=0", flush=True)
+
+
 def run_decoupling(args):
     from rstlib.experiments import rnn_decoupling as experiment
     if args.resume or args.rnn_arm:

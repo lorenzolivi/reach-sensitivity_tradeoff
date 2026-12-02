@@ -1,6 +1,6 @@
 import unittest
 
-from rstlib.analysis.navigation_reach_validation import _front_comparisons, _join
+from rstlib.analysis.navigation_reach_validation import _census, _front_comparisons, _join
 
 
 def control(cid, x, z, upper=None):
@@ -19,6 +19,12 @@ class UniformFrontTests(unittest.TestCase):
         self.assertEqual([row["seed"] for row in points], seeds)
         self.assertTrue(all(row["original_status"] == row["status"] == "unavailable" for row in points))
         self.assertTrue(all(row["log_stability"] is None and row["log_reach_upper"] == "inf" for row in points))
+        prior, _, published_points = _join(supplement, original, seeds, ["c"], compare_original=False)
+        self.assertEqual(prior, [])
+        self.assertTrue(all("original_status" not in row for row in published_points))
+        census = _census(published_points, "c", compare_original=False)
+        self.assertEqual(census["unavailable"], 24)
+        self.assertNotIn("transitions", census)
 
     def test_adjacent_pairs_follow_only_eligible_nondominated_controls(self):
         controls = [control("dominated", 2, 1), control("off_band", 4, 4),

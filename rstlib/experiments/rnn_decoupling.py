@@ -2,20 +2,16 @@
 
 from __future__ import annotations
 
-import argparse
-from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timezone
 import hashlib
 import json
 import math
 from pathlib import Path
 import sys
 import time
-import traceback
 
 import numpy as np
 
-from rstlib.core.io_utils import decoupling_run_name, write_csv, write_json
+from rstlib.core.io_utils import write_csv, write_json
 from rstlib.core.decoupling_inference import (
     DEFAULT_REPLICAS, DEFAULT_SEED, REPLICA_SEED_STRIDE, REPLICATION_CONTRACT,
     plan, primary_time, replica_seed, seed_ranges_overlap,
@@ -113,7 +109,7 @@ def measure(state, cfg, budget, path):
 
 def source_hashes(dataset="synthetic"):
     _require_synthetic(dataset)
-    files = ["rstlib/experiments/rnn_decoupling.py", "diagnostics/rnn_decoupling.py",
+    files = ["rstlib/experiments/rnn_decoupling.py", "diagnostics/rnn_decoupling.py", "run.py",
              "rstlib/analysis/plot_rnn_decoupling.py",
              "rstlib/analysis/plot_fisher_estimators.py", "rstlib/analysis/plotting.py",
              "rstlib/experiments/rnn_command.py", "rstlib/experiments/emergent.py",
@@ -263,38 +259,9 @@ class Tee:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=("smoke", "full"), default="smoke")
-    parser.add_argument("--dataset", choices=("synthetic",), default="synthetic")
-    parser.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
-    parser.add_argument("--seed", type=int, default=None)
-    parser.add_argument("--plan-only", action="store_true", help="print sample-size assumptions and budget; no training or files")
-    parser.add_argument("--output-dir", type=Path)
-    args = parser.parse_args(argv)
-    try:
-        cfg = configuration(args.profile, args.device, args.seed, dataset=args.dataset)
-    except (ValueError, FileNotFoundError, KeyError) as error:
-        parser.error(str(error))
-    if not 0 <= cfg["seed"] or replica_seed(cfg, cfg["replicas"]-1) >= 2**31-50000000:
-        parser.error("seed outside supported range")
-    if args.plan_only:
-        print(json.dumps(plan(cfg), indent=2))
-        return
-    output = (args.output_dir or ROOT/"results"/decoupling_run_name(args.profile)).resolve()
-    if output.exists() and any(output.iterdir()):
-        parser.error("output is nonempty; choose a fresh directory")
-    output.mkdir(parents=True, exist_ok=True)
-    with (output/"run.log").open("w") as log, redirect_stdout(Tee(sys.stdout, log)), redirect_stderr(Tee(sys.stderr, log)):
-        print(f"[start] {datetime.now(timezone.utc).isoformat()} output={output}")
-        try:
-            run(cfg, output)
-            from rstlib.analysis.plot_rnn_decoupling import analyze
-            analyze(output)
-        except BaseException:
-            traceback.print_exc()
-            print("[exit] status=1", flush=True)
-            raise SystemExit(1)
-        print(f"Report: {output/'report.md'}\n[exit] status=0", flush=True)
+    """Compatibility entry for the original combined diagnostic."""
+    from run import run_legacy_decoupling_cli
+    return run_legacy_decoupling_cli(sys.modules[__name__], argv)
 
 
 if __name__ == "__main__":

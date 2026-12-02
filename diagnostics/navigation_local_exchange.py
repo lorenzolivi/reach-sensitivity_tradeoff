@@ -166,7 +166,9 @@ def analyze(records, front, window, *, replicates=2000, seed=901110, comparisons
     ``records`` are merged navigation bank records. All controls and the union
     of planned seed identifiers remain represented. Inputs must share the
     archived stream count, lag grid and threshold so shared stream indices
-    preserve their paired input histories. Infinite output bounds are strings
+    preserve their paired input histories. A callable ``comparisons`` chooses
+    edges from the control summaries before any edge is bootstrapped.
+    Infinite output bounds are strings
     ``'-inf'``/``'inf'`` and unavailable scalar estimates are ``None``.
     """
     if isinstance(replicates, bool) or int(replicates) != replicates or replicates < 2:
@@ -270,6 +272,8 @@ def analyze(records, front, window, *, replicates=2000, seed=901110, comparisons
         prepared[cid] = dict(beta=beta, stability=stability, logb=logb, logs=logs, point=point, nested=nested)
     contrasts, seed_pairs = [], []
     edges = _edges(controls, set(front)) if comparisons is None else comparisons
+    if callable(edges):
+        edges = edges(controls)
     for edge in edges:
         a, b = prepared[edge["first_control"]], prepared[edge["second_control"]]
         ap, bp = a["point"], b["point"]

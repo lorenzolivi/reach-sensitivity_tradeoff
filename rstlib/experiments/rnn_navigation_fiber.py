@@ -271,6 +271,10 @@ def load_fiber(source, reach, directory, profile, *, verify_chunks=False):
     import_review = source_review(identity.get("sources"), sources(), purpose="measurement")
     expected["provenance"]["source_review"] = preserve_historical_review(
         plan["provenance"]["source_review"], parent["source_hashes"])
+    # The archived plan and the supplied parents are hash-verified below.
+    # Moving a completed bank can change both relative paths.
+    for field in ("parent_relative_path", "reach_relative_path"):
+        expected[field] = plan[field]
     if plan != expected:
         raise storage.CheckpointIntegrityError("fiber archive differs from the declared plan")
     from rstlib.core.navigation_artifacts import load_fiber as read_fiber

@@ -184,6 +184,12 @@ class FiberRuntimeTests(unittest.TestCase):
                     with self.assertRaises(storage.IdentityMismatch):
                         fiber.run(self.source, self.reach, out, "smoke", device="cpu", resume=True)
 
+            moved = Path(tmp)/"renamed"/"fiber"/"rnn"
+            moved.parent.mkdir(parents=True)
+            out.rename(moved)
+            relocated, _, _, _ = fiber.load_fiber(self.source, self.reach, moved, "smoke", verify_chunks=True)
+            self.assertEqual(relocated, records)
+
     def test_interrupted_training_resumes_committed_seed_and_keeps_denominator(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)/"run"/"rnn"

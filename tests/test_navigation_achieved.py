@@ -1,5 +1,6 @@
 """Scientific guards for achieved objectives at frozen navigation choices."""
 from copy import deepcopy
+from hashlib import sha256
 import tempfile
 from pathlib import Path
 import unittest
@@ -111,14 +112,27 @@ class NavigationAchievedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             paper = Path(temporary)/"paper"
             paths = write_achieved(report, Path(temporary), dpi=400, paper_dir=paper)
-            self.assertEqual(len(paths), 6)
+            self.assertEqual(len(paths), 7)
             self.assertTrue(all(path.exists() for path in paths))
             provenance = read_json(Path(temporary)/"navigation_achieved_sources.json.gz")
-            self.assertEqual(len(provenance["artifact_sha256"]), 5)
+            self.assertEqual(len(provenance["artifact_sha256"]), 6)
             self.assertEqual(read_json(paths[0])["n_planned"], 4)
-            self.assertEqual((paper/"exp3_navigation_achieved.png").read_bytes(), paths[4].read_bytes())
-            self.assertEqual(provenance["manuscript_export"]["sha256"],
-                             provenance["artifact_sha256"]["exp3_navigation_achieved.png"])
+            expected = {"exp3_achieved_stability.png", "exp3_achieved_response.png"}
+            figures = {path.name: path for path in paths if path.suffix == ".png"}
+            self.assertEqual(set(figures), expected)
+            for directory in (Path(temporary), paper):
+                self.assertEqual({path.name for path in directory.glob("*.png")}, expected)
+            exports = provenance["manuscript_exports"]
+            self.assertEqual(set(exports), expected)
+            for name, path in figures.items():
+                published = paper/name
+                contents = published.read_bytes()
+                self.assertEqual(contents, path.read_bytes())
+                digest = sha256(contents).hexdigest()
+                self.assertEqual(provenance["artifact_sha256"][name], digest)
+                self.assertEqual(exports[name], {"path": str(published), "sha256": digest})
+            self.assertEqual(len({item["sha256"] for item in exports.values()}), 2)
+            self.assertNotIn("manuscript_export", provenance)
 
 
 if __name__ == "__main__":

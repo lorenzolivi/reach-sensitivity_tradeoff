@@ -10,12 +10,9 @@ for complex multi-panel/scatter figures; override with --dpi).
 from __future__ import annotations
 
 import argparse
-import hashlib
 import importlib
-import json
 import os
 from pathlib import Path
-import shutil
 
 from rstlib.core.io_utils import decoupling_run_name, experiment_run_name, resolve_navigation_run
 
@@ -79,28 +76,12 @@ def resolve_decoupling_run(results_root, profile, dataset, *, source=None):
     return archives.pop()
 
 
-def export_response_figures(paths, run_dir, destination):
-    """Publish returned PNGs; keep their provenance in the run."""
-    by_name = {Path(p).name: Path(p) for p in paths}
-    names = [f"exp2_rnn_{name}.png" for name in ("responses", "adaptive_commands")]
-    if not all(name in by_name for name in names):
-        return []
-    destination.mkdir(parents=True, exist_ok=True)
-    exported = []
-    for name in names:
-        target = destination/name
-        shutil.copyfile(by_name[name], target)
-        exported.append(target)
-    sources = [Path(run_dir)/name for name in ("resolved_config.json", "source_hashes.json",
-               "frozen_predictions.json", "analysis_summary.json")]
-    manifest = Path(run_dir)/"exp2_acquisition_maintenance_figure_sources.json"
-    manifest.write_text(json.dumps(dict(
-        run_directory=str(Path(run_dir).resolve()),
-        source_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sources},
-        figure_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in exported},
-        scope="Artifact-only PNG publication export; the source run's analysis contract and verdict are unchanged."),
-        indent=2, sort_keys=True)+"\n")
-    return exported+[manifest]
+def resolve_maintenance_run(root, profile):
+    canonical = Path(root) / experiment_run_name("exp1", profile, rnn_arm=True, dataset="synthetic") / "rnn"
+    legacy = Path(root) / f"exp1_rnn_{profile}" / "rnn"
+    if canonical.exists() and legacy.exists() and canonical.resolve() != legacy.resolve():
+        raise ValueError(f"ambiguous maintenance archives: {canonical} and {legacy}")
+    return canonical if canonical.exists() or not legacy.exists() else legacy
 
 
 def main() -> None:
@@ -144,27 +125,14 @@ def main() -> None:
         except ValueError as error:
             raise SystemExit(str(error)) from error
     else:
-        # Imported archives may still use the historical command numbering.
-        # Selecting between two distinct banks requires moving the unintended
-        # one out of this results root, never silently choosing newer spelling.
-        legacy = Path(args.results_root) / f"exp1_rnn_{args.profile}" / args.modality
-        if run_dir.exists() and legacy.exists() and run_dir.resolve() != legacy.resolve():
-            raise SystemExit(f"ambiguous maintenance archives: {run_dir} and {legacy}; use a results root containing only the intended bank")
-        if not run_dir.exists() and legacy.exists():
-            run_dir = legacy
-    if not run_dir.exists():
-        print(f"[skip] no artifacts at {run_dir}; run rst.sh first")
-        return
+        try:
+            run_dir = resolve_maintenance_run(args.results_root, args.profile)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+    if not run_dir.is_dir():
+        raise SystemExit(f"missing experiment archive at {run_dir}; run rst.sh first")
     module = importlib.import_module(PLOTTERS[key])
-    try:
-        paths = module.plot(run_dir, run_dir, args.dpi)
-    except FileNotFoundError as exc:
-        print(f"[skip] {args.experiment}/{args.modality}: missing artifact ({exc})")
-        return
-    # Publish only full-run figures at manuscript resolution.
-    if (key == ("exp1", "rnn") and args.profile == "full"
-            and (args.dpi is None or args.dpi >= 400)):
-        paths += export_response_figures(paths, run_dir, Path(__file__).resolve().parent/"latex/figures")
+    paths = module.plot(run_dir, run_dir, args.dpi)
     for path in paths:
         print(f"[ok] {args.experiment}/{args.modality}/{args.profile} -> {path}")
 

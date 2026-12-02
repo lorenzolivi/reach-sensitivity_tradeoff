@@ -101,7 +101,7 @@ class UnivariateDensityScoreFisherTests(unittest.TestCase):
 
         def tilted(feature: np.ndarray, sign: float) -> np.ndarray:
             density = center * np.exp(sign * step * feature)
-            return density / getattr(np, "trapezoid", np.trapz)(density, grid)
+            return density / np.trapezoid(density, grid)
 
         minus = np.asarray([tilted(feature, -1.0) for feature in features])
         plus = np.asarray([tilted(feature, 1.0) for feature in features])
@@ -129,7 +129,7 @@ class UnivariateDensityScoreFisherTests(unittest.TestCase):
 
         def tilted(feature: np.ndarray, sign: float) -> np.ndarray:
             density = center * np.exp(sign * step * feature)
-            return density / getattr(np, "trapezoid", np.trapz)(density, grid)
+            return density / np.trapezoid(density, grid)
 
         estimate = univariate_density_score_fisher(
             grid,

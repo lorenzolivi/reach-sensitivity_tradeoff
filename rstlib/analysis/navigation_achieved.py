@@ -164,58 +164,71 @@ def _contrast_rows(report):
             overlaps_registered_fiber_contrast=row["overlaps_registered_fiber_contrast"])
 
 
-def achieved_figure(report, path, dpi=600):
+def _draw_achieved_metric(ax, rows, metric):
+    colors = ["#247a78", "#336eaa", "#725c9c"]
+    extent = [0.]
+    for y, row in enumerate(rows):
+        if metric == "stability":
+            result = row["stability_relative_difference"]
+            value = result["mean_interval"][0]
+            low, high = result["mean_confidence_interval"]
+            value, low, high = [100*v if _finite(v) else None for v in (value, low, high)]
+        else:
+            result = row["gain_difference"]
+            value = result["mean_difference"]
+            low, high = result["confidence_interval"]
+        color = colors[y % len(colors)]
+        if _finite(value):
+            ax.plot(value, y, "o", color=color, ms=5, zorder=3)
+            extent.append(value)
+            text = (f"{value:+.1f}%" if metric == "stability" and abs(value) >= 10 else
+                    f"{value:+.2f}%" if metric == "stability" else f"{value:+.3f}")
+            ax.annotate(text.replace("-", "−"), (value, y), xytext=(0, 7),
+                        textcoords="offset points", ha="center", fontsize=8.5, color=color)
+            if _finite(low) and _finite(high):
+                ax.hlines(y, low, high, color=color, lw=1.5)
+                ax.vlines([low, high], y-.08, y+.08, color=color, lw=1.2)
+                extent.extend([low, high])
+        else:
+            ax.text(.01, y, "unresolved", va="center", fontsize=8.5)
+    xlabel = "Fisher stability change (%)" if metric == "stability" else "Response norm difference"
+    ax.set_xlabel(xlabel, labelpad=4)
+    span = max(extent)-min(extent) or 1
+    ax.set_xlim(min(extent)-.13*span, max(extent)+.16*span)
+    ax.axvline(0, color="#555555", lw=1, ls="--", zorder=1)
+    ax.grid(axis="x", alpha=.18)
+
+
+def achieved_figure(report, path, dpi=600, *, metric):
+    """Render one achieved-objective comparison against the reach-only control."""
     import matplotlib.pyplot as plt
     if dpi < 400:
         raise ValueError("Navigation publication figures require at least 400 dpi")
-    style = {"font.family": "serif", "mathtext.fontset": "stix", "font.size": 13,
-        "axes.labelsize": 14, "xtick.labelsize": 12, "ytick.labelsize": 13,
-        "axes.spines.top": False, "axes.spines.right": False}
-    colors = ["#247a78", "#336eaa", "#725c9c"]
+    if metric not in ("stability", "response"):
+        raise ValueError("metric must be stability or response")
     rows = [row for row in report["contrasts"] if row["comparator"] == "reach"]
     if not rows:
         return None
     names = {"comfortable": "Comfortable", "interior": "Interior", "near_envelope": "Near-boundary"}
+    labels = [f"{row['selected_label']}  {names.get(row['requirement_id'], row['requirement_id'])}" for row in rows]
+    confidence = 100*report["bootstrap"]["confidence"]
+    planned = report["n_planned"]
+    style = {"font.family": "serif", "mathtext.fontset": "stix", "font.size": 9,
+        "axes.labelsize": 10, "xtick.labelsize": 8, "ytick.labelsize": 9,
+        "axes.spines.top": False, "axes.spines.right": False, "savefig.bbox": None}
     with plt.rc_context(style):
-        fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.0), sharey=True)
-        for panel, (ax, metric, xlabel) in enumerate(zip(axes, ("stability", "gain"),
-                ("Fisher stability change (%)", "Response norm difference"))):
-            extent = [0.]
-            for y, row in enumerate(rows):
-                result = row["stability_relative_difference" if metric == "stability" else "gain_difference"]
-                value = result["mean_interval"][0] if metric == "stability" else result["mean_difference"]
-                low, high = result["mean_confidence_interval" if metric == "stability" else "confidence_interval"]
-                scale = 100 if metric == "stability" else 1
-                value, low, high = [scale*v if _finite(v) else None for v in (value, low, high)]
-                color = colors[y % len(colors)]
-                if _finite(value):
-                    ax.plot(value, y, "o", color=color, ms=7, zorder=3)
-                    extent.append(value)
-                    text = (f"{value:+.1f}%" if metric == "stability" and abs(value) >= 10 else
-                            f"{value:+.2f}%" if metric == "stability" else f"{value:+.3f}")
-                    ax.annotate(text.replace("-", "−"), (value, y), xytext=(0, 10),
-                        textcoords="offset points", ha="center", fontsize=12, color=color)
-                    if _finite(low) and _finite(high):
-                        ax.hlines(y, low, high, color=color, lw=2)
-                        ax.vlines([low, high], y-.08, y+.08, color=color, lw=1.2)
-                        extent.extend([low, high])
-                else:
-                    ax.text(.01, y, "unresolved", va="center", fontsize=11)
-            ax.set_xlabel(xlabel, labelpad=10)
-            span = max(extent)-min(extent) or 1
-            ax.set_xlim(min(extent)-.13*span, max(extent)+.16*span)
-            ax.axvline(0, color="#555555", lw=1, ls="--", zorder=1)
-            ax.grid(axis="x", alpha=.18)
-            ax.text(-.02, 1.04, f"({chr(97+panel)})", transform=ax.transAxes, fontsize=15)
-        axes[0].set_yticks(range(len(rows)), [f"{row['selected_label']}  {names.get(row['requirement_id'], row['requirement_id'])}" for row in rows])
-        axes[0].set_ylim(len(rows)-.55, -.55)
-        complete = all(r["stability_relative_difference"]["n_resolved"] == r["gain_difference"]["n_resolved"] == report["n_planned"] for r in rows)
-        confidence = 100*report["bootstrap"]["confidence"]
-        note = (f"Compared with reach-only; {report['n_planned']} paired seeds; pointwise {confidence:g}% intervals"
-                if complete else "Compared with reach-only, conditional on resolved pairs; counts in source tables")
-        fig.text(.53, .015, note, ha="center", fontsize=11)
-        fig.tight_layout(rect=(0, .055, 1, 1), w_pad=2)
-        fig.savefig(path, dpi=dpi, bbox_inches="tight", facecolor="white")
+        fig, ax = plt.subplots(figsize=(3.6, 2.55))
+        _draw_achieved_metric(ax, rows, metric)
+        # Fixed margins keep both independent manuscript panels aligned.
+        fig.subplots_adjust(left=.395, right=.97, bottom=.30, top=.97)
+        key = "stability_relative_difference" if metric == "stability" else "gain_difference"
+        complete = all(row[key]["n_resolved"] == planned for row in rows)
+        sample = f"{planned} paired seeds" if complete else f"resolved pairs of {planned} planned"
+        fig.text(.5, .035, f"Compared with reach-only · {sample}\nPointwise {confidence:g}% intervals",
+                 ha="center", fontsize=8)
+        ax.set_yticks(range(len(rows)), labels)
+        ax.set_ylim(len(rows)-.55, -.55)
+        fig.savefig(path, dpi=dpi, facecolor="white")
         plt.close(fig)
     return Path(path)
 
@@ -229,9 +242,12 @@ def write_achieved(report, output_dir, *, sources=(), dpi=600, paper_dir=None):
     atomic_write_csv_gz(paths[1], _control_rows(report))
     atomic_write_csv_gz(paths[2], _contrast_rows(report))
     atomic_write_csv_gz(paths[3], report["pairs"])
-    figure = achieved_figure(report, out/"exp3_navigation_achieved.png", dpi)
-    if figure is not None:
-        paths.append(figure)
+    figures = []
+    for metric in ("stability", "response"):
+        figure = achieved_figure(report, out/f"exp3_achieved_{metric}.png", dpi, metric=metric)
+        if figure is not None:
+            figures.append(figure)
+    paths.extend(figures)
     analysis_sources = [Path(__file__), Path(__file__).resolve().parents[1]/"core/rnn_navigation.py"]
     digest = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
     provenance = out/"navigation_achieved_sources.json.gz"
@@ -239,14 +255,19 @@ def write_achieved(report, output_dir, *, sources=(), dpi=600, paper_dir=None):
         analysis_source_sha256={p.name: digest(p) for p in analysis_sources},
         artifact_sha256={p.name: digest(p) for p in paths}, dpi=dpi,
         scope="saved validation data only; exploratory achieved-objective contrasts, registered selection and endpoints unchanged")
-    if paper_dir is not None and figure is not None:
-        destination = Path(paper_dir)/figure.name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if destination.resolve() in {Path(p).resolve() for p in sources}:
+    if paper_dir is not None and figures:
+        directory = Path(paper_dir)
+        source_paths = {Path(p).resolve() for p in sources}
+        if any((directory/p.name).resolve() in source_paths for p in figures):
             raise ValueError("manuscript figure destination overlaps an input artifact")
-        if destination.resolve() != figure.resolve():
-            shutil.copyfile(figure, destination)
-        manifest["manuscript_export"] = dict(path=str(destination), sha256=digest(destination))
+        directory.mkdir(parents=True, exist_ok=True)
+        exports = {}
+        for path in figures:
+            destination = directory/path.name
+            if destination.resolve() != path.resolve():
+                shutil.copyfile(path, destination)
+            exports[path.name] = dict(path=str(destination), sha256=digest(destination))
+        manifest["manuscript_exports"] = exports
     atomic_write_json_gz(provenance, manifest)
     return paths+[provenance]
 
@@ -271,7 +292,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path)
-    parser.add_argument("--paper-dir", type=Path, help="optionally copy only the PNG to this manuscript figure directory")
+    parser.add_argument("--paper-dir", type=Path, help="optionally copy both PNG figures to this manuscript figure directory")
     parser.add_argument("--dpi", type=int, default=600)
     args = parser.parse_args(argv)
     for path in analyze_achieved(args.run_dir, args.output_dir, args.dpi, args.paper_dir):

@@ -12,7 +12,6 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
-import shutil
 
 from diagnostics import navigation_local_exchange as exchange
 from diagnostics import navigation_local_exchange_report as exchange_report
@@ -215,8 +214,8 @@ def analyze(results_root="results", *, profile="full", phase="development", outp
         raise ValueError("invalid Pareto phase or profile")
     if dpi < 400:
         raise ValueError("Pareto publication figures require at least 400 dpi")
-    if export_manuscript and profile != "full":
-        raise ValueError("smoke results cannot replace manuscript figures")
+    if export_manuscript:
+        raise ValueError("Use plot_all.sh paper to export the uniform validation front used in the manuscript")
     loader = load_development if phase == "development" else load_validation
     bundle = loader(results_root, profile)
     output = Path(output or default_output(results_root, phase, profile)).resolve()
@@ -282,27 +281,6 @@ def analyze(results_root="results", *, profile="full", phase="development", outp
             if p.is_file() and p.name not in ("pareto_front_provenance.json", "exp3_pareto_front_sources.json")},
         scope="Artifact-only empirical front and local exchange; no training, forward measurements, frozen selection or primary verdict changed.")
     _write_json(output / "pareto_front_provenance.json", provenance)
-    if export_manuscript:
-        destination = ROOT / "latex" / "figures"
-        destination.mkdir(parents=True, exist_ok=True)
-        exported = {}
-        for source in (figure, Path(figure_metadata["images"]["exchange"])):
-            shutil.copyfile(source, destination / source.name)
-            exported[source.name] = _hash(source)
-        # Keep the export receipt with the analysis; it references the completed
-        # provenance and is excluded from its hashes to avoid a circular digest.
-        export_receipt = dict(
-            phase=phase, profile=profile, source_directory=str(output), image_sha256=_hash(figure),
-            analysis_provenance_sha256=_hash(output / "pareto_front_provenance.json"),
-            exported_image_sha256=exported, provisional=phase == "development")
-        if phase == "validation":
-            for name in ("exp3_fisher_quality.png", "exp3_fisher_cap_path.png"):
-                source = output / "fisher" / name
-                shutil.copyfile(source, destination / name)
-                exported[name] = _hash(source)
-            export_receipt.update(exported_image_sha256=exported,
-                                  fisher_review_sha256=fisher_review["sha256"])
-        _write_json(output / "exp3_pareto_front_sources.json", export_receipt)
     return output
 
 

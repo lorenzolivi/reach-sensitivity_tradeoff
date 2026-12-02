@@ -17,6 +17,7 @@ CHANGED_SOURCES = {
     "rstlib/core/mechanism_pilot.py": "2026-11-12 cleanup: retain identical task-score helper; remove obsolete reflected-process simulator",
     "rstlib/core/navigation_storage.py": "2026-11-12 cleanup: move terminal-receipt verification from runtime to shared storage without changing checksum logic",
     "rstlib/core/rnn_command.py": "2026-11-12 cleanup: remove unused placement and iid-neuron uncertainty calculations; support counts, covariance arrays and fitted measurements unchanged",
+    "rstlib/core/rnn_holding.py": "2026-12-02: share the identical fit-bank nomination and budget recipe with the artifact-only reader",
     "rstlib/core/rnn_navigation.py": "prospective stability-first selection, approximate fibers and paired inference",
     "rstlib/core/rnn_reach.py": "2026-11-12 cleanup: remove unused acquisition-power and legacy replicate summary helpers; current probe calculations unchanged",
     "rstlib/core/rnn_response.py": "2026-11-12 cleanup: remove retired acquisition-only and origin-sensitivity helpers; current holding response unchanged",
@@ -31,10 +32,10 @@ CHANGED_SOURCES = {
     "rstlib/experiments/navigation_reach_endpoint.py": "read-only named reviewed-source transition for completed pooled measurements; endpoint recipe unchanged; 2026-11-12 cleanup: share archived endpoint integrity checks with analysis; runtime import still requires reviewed sources",
     "rstlib/experiments/rnn_command.py": "2026-11-12 cleanup: remove retired candidate preparation and frozen-readout paths; current learner, measurement arrays and scientific configurations verified unchanged",
     "rstlib/experiments/rnn_navigation.py": "freeze/provenance integration and explicit pooled-reach validation dispatch; training and original measurement implementation retained; 2026-11-12 cleanup: extract unchanged scientific-configuration identity and pin shared artifact/observation modules; training and inference recipes unchanged",
-    "rstlib/experiments/rnn_navigation_fiber.py": "read-only completed-archive import across the reviewed inference transition; training and resume retain exact source identity; 2026-11-12 cleanup: share pure archive integrity checks; preserve exact runtime plan and source checks",
+    "rstlib/experiments/rnn_navigation_fiber.py": "read-only completed-archive import across the reviewed inference transition; training and resume retain exact source identity; 2026-11-12 cleanup: share pure archive integrity checks; preserve exact runtime plan and source checks; 2026-12-02: permit relocation of hash-verified completed parents",
     "rstlib/experiments/rnn_navigation_measurement_check.py": "2026-11-12 cleanup: move unchanged completed-result verification to shared storage",
-    "rstlib/experiments/rnn_navigation_precision.py": "read-only completed-archive import across the reviewed inference transition; measurement and resume retain exact source identity; 2026-11-12 cleanup: share pure archive integrity and original-readout checks; preserve exact runtime plan and source checks",
-    "rstlib/experiments/rnn_response.py": "2026-11-12 cleanup: remove retired out-and-return branch; current acquisition-and-hold campaign and resolved settings unchanged"
+    "rstlib/experiments/rnn_navigation_precision.py": "read-only completed-archive import across the reviewed inference transition; measurement and resume retain exact source identity; 2026-11-12 cleanup: share pure archive integrity and original-readout checks; preserve exact runtime plan and source checks; 2026-12-02: permit relocation of hash-verified completed parents",
+    "rstlib/experiments/rnn_response.py": "2026-11-12 cleanup: remove retired out-and-return branch; current acquisition-and-hold campaign and resolved settings unchanged; 2026-12-02: move the pure freeze_predictions recipe to core/rnn_holding"
 }
 ADDED_SOURCES = {"rstlib/core/navigation_artifacts.py", "rstlib/core/navigation_observations.py",
                  "rstlib/core/mesoscopic_diagnostics.py", "rstlib/experiments/navigation_amendment.py",

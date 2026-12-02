@@ -49,18 +49,18 @@ class NavigationFrontLauncherTests(unittest.TestCase):
             self.assertFalse(Path(str(log) + ".gz").exists())
             self.assertFalse((root / "exp3_navigation_pareto_full").exists())
 
-    def test_validation_export_and_bootstrap_are_explicit_and_failure_propagates(self):
+    def test_registered_validation_bootstrap_is_explicit_and_failure_propagates(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             result = self.launch(root, X_NAV_PARETO_PHASE="validation",
-                                 X_NAV_REGISTERED_ONLY="1", X_NAV_PARETO_EXPORT="1", X_NAV_PARETO_REPLICATES="3000",
+                                 X_NAV_REGISTERED_ONLY="1", X_NAV_PARETO_REPLICATES="3000",
                                  DPI="450", FAKE_EXIT="7")
             self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
             args = self.calls(root)[0]
             self.assertEqual(args[args.index("--phase") + 1], "validation")
             self.assertEqual(args[args.index("--replicates") + 1], "3000")
             self.assertEqual(args[args.index("--dpi") + 1], "450")
-            self.assertIn("--export-manuscript", args)
+            self.assertNotIn("--export-manuscript", args)
             self.assertNotIn("--resume", args)
             self.assertNotIn("--device", args)
             self.assertIn("[exit] status=7",
@@ -86,6 +86,8 @@ class NavigationFrontLauncherTests(unittest.TestCase):
     def test_wrong_phase_export_or_stage_is_rejected_before_dispatch(self):
         cases = [
             dict(X_NAV_PARETO_PHASE="pilot"),
+            dict(X_NAV_PARETO_PHASE="development", X_NAV_PARETO_EXPORT="1"),
+            dict(X_NAV_PARETO_PHASE="validation", X_NAV_REGISTERED_ONLY="1", X_NAV_PARETO_EXPORT="1"),
             dict(X_NAV_PARETO_EXPORT="yes"),
             dict(profile="smoke", X_NAV_PARETO_EXPORT="1"),
             dict(X_NAV_PARETO_PHASE="validation", X_NAV_PARETO_REPLICATES="1000"),

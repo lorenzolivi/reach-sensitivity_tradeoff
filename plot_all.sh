@@ -39,6 +39,8 @@ Usage:
     ./plot_all.sh maintenance [smoke|full] [options]  Experiment 2
     ./plot_all.sh navigation [smoke|full] [options]   Experiment 3
     ./plot_all.sh all [smoke|full] [options]          All supported experiments
+    ./plot_all.sh paper [--results-dir PATH] [--verify-published]
+                                                     All figures in the V1 manuscript
 
 Options:
     --dataset synthetic              Select the synthetic task
@@ -57,7 +59,7 @@ Full validation draws the uniformly measured Pareto front and its adjacent rates
 exp3_navigation_reach_validation_full/paired_analysis/figures/. The pareto
 stage selects development (default) or validation using X_NAV_PARETO_PHASE.
 X_NAV_REGISTERED_ONLY=1 selects the earlier registered full-validation analysis.
-Use X_NAV_PARETO_EXPORT=1 for manuscript export with the full profile.
+Use X_NAV_PARETO_EXPORT=1 for the uniform full-validation front export.
 Development and registered-only Pareto plotting accept X_NAV_PARETO_REPLICATES.
 Set X_SPECTRAL_REGIME=1 with exp0 or exp1 for the saved-spectrum CCDFs.
 Decoupling discovers exp1_decoupling_<profile> (also timestamped or legacy
@@ -69,7 +71,17 @@ exp2_<stage>_<profile>/rnn fallback for unrenamed imports.
 Logs append to plain-text results/plot_<run-label>_<profile>.log.
 EOF
 }
+paper_release() {
+    export RESULTS_DIR
+    export MPLBACKEND=Agg
+    exec env PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m scripts.manuscript_release "$@"
+}
 source "$SCRIPT_DIR/scripts/pipeline_options.sh"
+if [[ "$COMMAND" == "paper" ]]; then
+    shift
+    pipeline_check_dataset "${X_DATASET:-synthetic}"
+    paper_release "$@"
+fi
 pipeline_options plot "$@"
 X_DATASET="${X_DATASET:-synthetic}"
 case "$COMMAND" in
@@ -130,8 +142,9 @@ if [[ "$X_NAV_STAGE" == "pareto" ]]; then
         0|1) ;;
         *) echo "Error: X_NAV_PARETO_EXPORT must be 0 or 1." >&2; exit 2 ;;
     esac
-    if [[ "${X_NAV_PARETO_EXPORT:-0}" == "1" && "$PROFILE" != "full" ]]; then
-        echo "Error: manuscript export requires the full profile." >&2; exit 2
+    if [[ "${X_NAV_PARETO_EXPORT:-0}" == "1" && ( "$PROFILE" != "full" ||
+          "${X_NAV_PARETO_PHASE:-development}" != "validation" || "${X_NAV_REGISTERED_ONLY:-0}" != "0" ) ]]; then
+        echo "Error: manuscript export requires the uniform full-validation front." >&2; exit 2
     fi
     if [[ "$PROFILE" == "full" && "${X_NAV_PARETO_PHASE:-development}" == "validation" &&
           "${X_NAV_REGISTERED_ONLY:-0}" == "0" && -n "${X_NAV_PARETO_REPLICATES:-}" ]]; then
@@ -244,7 +257,6 @@ plot_exp2() {
         local pareto_args=(--profile "$PROFILE" --results-root "$RESULTS_DIR"
             --phase "${X_NAV_PARETO_PHASE:-development}" --dpi "${DPI:-600}")
         [[ -n "${X_NAV_PARETO_REPLICATES:-}" ]] && pareto_args+=(--replicates "$X_NAV_PARETO_REPLICATES")
-        [[ "${X_NAV_PARETO_EXPORT:-0}" == "1" ]] && pareto_args+=(--export-manuscript)
         (cd "$SCRIPT_DIR" && "$PY" -m rstlib.analysis.plot_navigation_front "${pareto_args[@]}")
     else
         plot_one exp2 rnn || return $?

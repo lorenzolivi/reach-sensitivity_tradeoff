@@ -1,7 +1,6 @@
-# The Reach–Sensitivity Trade-Off
+# A Pareto Front of Control Targets for the Learning Dynamics of Recurrent Neural Networks
 
-Code accompanying *The Reach–Sensitivity Trade-Off in the Learning Dynamics of
-Recurrent Neural Networks* by **Lorenzo Livi** and **Filippo Maria Bianchi**.
+Code accompanying the paper by **Lorenzo Livi** and **Filippo Maria Bianchi**.
 
 **Version 1** · **arXiv link** — to be added
 
@@ -45,33 +44,52 @@ X_NAV_STAGE=development ./plot_all.sh navigation smoke
 
 Use `./rst.sh navigation smoke` to preview the Experiment 3 plan.
 
+## Reproduce the manuscript from the saved runs
+
+With the completed full runs under `results/`, execute the following command
+in the pinned environment. It uses CPU and the Matplotlib Agg backend.
+
+```bash
+./plot_all.sh paper --verify-published
+```
+
+The command regenerates the 27 manuscript PNGs from the theoretical equations
+and saved measurements. It also recomputes the seven numerical experimental
+tables. Verification compares every PNG's SHA-256 digest and every table cell
+at its printed precision with the released manuscript references. Missing
+inputs, mismatches and unexpected figures produce a nonzero exit status.
+
+| Output | Contents |
+| --- | --- |
+| `results/paper/figures/` | The figures used in the main text and appendices |
+| `results/paper/experimental_tables.json` | Experimental tables in manuscript row and column order, keyed by LaTeX table label |
+| `results/paper/analysis/front/front_contrasts.csv` | Adjacent rates, pointwise intervals and finite-window references for the empirical Pareto front |
+| `results/paper/analysis/lyapunov.json` | Convergence, spectral adequacy, retention ratios and control comparisons in the validation and calibration samples |
+| `results/paper/analysis/` | Navigation attainment, achieved contrasts, spectral and Fisher measurements, and tail-channel quadrature |
+| `results/exp2_acquisition_maintenance_full/rnn/paper/` | Acquisition, maintenance and temporal-reach summaries with their underlying measurements |
+
+Use `--results-dir PATH` for another results root. The full run archives are
+excluded from Git. The commands below generate a new set of measurements.
+For a new simulation, use `./plot_all.sh paper` to report its observed values.
+The optional `--verify-published` check applies to replay of the original
+archives in the reference rendering environment. The full simulations used
+PyTorch 2.10.0 and CUDA 13.0. Hardware, numerical libraries and font rendering
+can affect exact repetition.
+
 ## Full experiments
 
-Start from a fresh checkout. The launchers check for existing archives and
-previously used seed banks before starting a full run.
+Use a fresh results directory and the full synthetic profiles. The launchers
+check existing archives and previously used seed banks before training.
 
 ```bash
 ./rst.sh decoupling full --device cuda --foreground &&
-./plot_all.sh decoupling full
-
-./rst.sh maintenance full --device cuda --foreground &&
-./plot_all.sh maintenance full
+./rst.sh maintenance full --device cuda --foreground
 ```
 
-For Experiment 1, the plotting command writes the all-neuron panels to
-`results/exp1_decoupling_full/` for a new run. On the original archive it first
-verifies the registered subset analysis, then writes the manuscript panels to
-`results/exp1_decoupling_full/all_neurons/`.
-
-To regenerate the Experiment 2 manuscript panels and their underlying tables
-from the completed full run, use:
-
-```bash
-python -m rstlib.analysis.rnn_holding_manuscript \
-  --run-dir results/exp2_acquisition_maintenance_full/rnn
-```
-
-The panels and tables are written to the run's `paper/` directory.
+Experiment 1 uses all recorded neurons. When replaying the original archive,
+the analysis verifies its registered subset calculation and recomputes the
+all-neuron results under `exp1_decoupling_full/all_neurons/`. On a new run the
+all-neuron results are native to `exp1_decoupling_full/`.
 
 For Experiment 3, run development, pooled reach remeasurement, and the fiber
 and precision follow-ups in order. Then freeze the design with the
@@ -99,32 +117,6 @@ measurements with:
 python -m scripts.navigation_validation_workflow finish --results-root results --device cuda
 ```
 
-## Rebuild navigation figures from saved runs
-
-```bash
-X_NAV_STAGE=validation ./plot_all.sh navigation full
-```
-
-To rebuild just the Pareto frontier and adjacent exchange rates, run:
-
-```bash
-X_NAV_STAGE=pareto X_NAV_PARETO_PHASE=validation ./plot_all.sh navigation full
-```
-
-The paired analysis and figures are under
-`results/exp3_navigation_reach_validation_full/paired_analysis/`.
-Set `X_NAV_PARETO_EXPORT=1` on the Pareto command to copy the verified PNGs to
-`latex/figures/`. See the [frontier analysis specification](protocols/exp3/uniform_front_analysis.md)
-for how the frontier and rates are computed. Set `X_NAV_REGISTERED_ONLY=1` on the
-validation launcher to run or plot the registered bank alone.
-
-For the validation spectra, run `python -m diagnostics.navigation_spectral_ccdf --phase validation`.
-The validation and registered Pareto analyses
-also produce the achieved-response, stability and Fisher measurements. Their
-plotting routines produce combined diagnostic panels. The separate achieved
-and Fisher panels and the revised Fisher-cap layout in the manuscript were
-exported separately.
-
 The appendix's nine-network Lyapunov calibration uses the saved development
 checkpoints and a separate protocol:
 
@@ -132,19 +124,14 @@ checkpoints and a separate protocol:
 X_NAV_STAGE=lyapunov_extension X_NAV_SOURCE=results/exp3_navigation_development_full/rnn \
   X_NAV_PROTOCOL=protocols/exp3/lyapunov_calibration.json \
   X_NAV_OUTPUT=results/exp3_navigation_lyapunov_calibration_full/rnn \
-  X_NAV_EXECUTE=1 X_NAV_CPU_THREADS=4 ./rst.sh navigation full --device cpu --foreground &&
-X_NAV_STAGE=lyapunov_extension X_NAV_SOURCE=results/exp3_navigation_lyapunov_calibration_full/rnn \
-  ./plot_all.sh navigation full
+  X_NAV_EXECUTE=1 X_NAV_CPU_THREADS=4 ./rst.sh navigation full --device cpu --foreground
 ```
 
-## Outputs and tests
+After the full experiments and the Lyapunov calibration have completed, run
+`./plot_all.sh paper` to assemble the manuscript outputs. Use `./rst.sh --help`
+and `./plot_all.sh --help` for individual experiment and diagnostic commands.
 
-Results, figures, and logs are written under `results/` by default. Git ignores
-`results/`, `data/`, and `latex/`. A fresh checkout generates its own results.
-Replaying the published measurements exactly requires the original run archives.
-The published full runs used PyTorch 2.10.0 with CUDA 13.0. Floating-point results
-can vary across hardware and library builds. Use `./rst.sh --help` and
-`./plot_all.sh --help` for launcher options.
+## Tests
 
 Install the test runner with `python -m pip install pytest`, then run
 `python -m pytest -o pythonpath=tests tests`.

@@ -133,6 +133,25 @@ def test_load_archive_verifies_all_chunk_hashes(tmp_path):
         analysis.load_archive(source)
 
 
+def test_paper_summary_counts_networks_before_filtering_and_pairs_eligibility_by_seed():
+    rows = _rows()
+    rows[0]["converged"] = False
+    rows[1]["matched_spectrum"]["trajectories"][0]["fit"]["family_adequate"] = False
+    for row in rows:
+        row["convergence"][-1]["convergence_checks"] = {"disjoint_block_drift": row["converged"]}
+    controls = sorted({r["candidate_id"] for r in rows})
+    summary = analysis._paper_sample(rows, controls, 13)
+    assert (summary["planned_networks"], summary["negative_late_estimates"]) == (13, 12)
+    assert summary["final_check_pass_counts"] == {"disjoint_block_drift": 11}
+    assert summary["converged_networks"] == 11
+    assert summary["converged_with_adequate_spectra"] == 10
+    assert summary["fully_qualified_paired_seeds"] == [2]
+    ratios = [np.mean([r["late_exponent"]/r["retention_exponent"]
+                        for r in row["matched_spectrum"]["trajectories"]]) for row in rows]
+    assert summary["median_network_retention_ratio"] == pytest.approx(np.median(ratios))
+    assert summary["converged_retention_ratio_range"] == pytest.approx([min(ratios[1:]), max(ratios[1:])])
+
+
 def test_redigested_aggregate_cannot_change_terminal_result(tmp_path):
     source = tmp_path / "source"
     rows = _archive(source, _rows())

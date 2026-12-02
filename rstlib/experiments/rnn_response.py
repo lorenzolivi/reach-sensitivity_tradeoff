@@ -351,62 +351,7 @@ def reach_scan(state, cfg, prefix):
 
 
 def freeze_predictions(bases, responses, cfg):
-    paired = response_records(responses, cfg["probe_log_step"], cfg)
-    models, candidates = {}, []
-    needed = math.ceil(cfg["selection_seeds"]*cfg["minimum_preparation_fraction"])
-    for index, eta in enumerate(cfg["control_values"]):
-        base = [r for r in bases if r["control_index"] == index]
-        curves = {s: [next((r for r in paired if r["seed"] == s and r["control_index"] == index
-                            and r["elapsed_updates"] == t), None) for t in cfg["response_times"]]
-                  for s in [r["seed"] for r in base]}
-        complete = [v for v in curves.values() if all(r is not None and r["valid"] for r in v)]
-        gains = np.array([[r["gain"] for r in v] for v in complete])
-        drifts = np.array([[r["drift"] for r in v] for v in complete])
-        usable = len(complete) >= needed
-        aggregate = np.median
-        models[str(index)] = dict(times=cfg["response_times"], n_complete=len(complete),
-                                 n_planned=cfg["selection_seeds"], usable=usable,
-                                 gains=aggregate(gains,axis=0).tolist() if usable else None,
-                                 drifts=aggregate(drifts,axis=0).tolist() if usable else None,
-                                 aggregation="median",
-                                 seed_gains=gains.tolist(), seed_drifts=drifts.tolist(),
-                                 scope="finite-window local linear response; not a certified stationary gain")
-        valid = [r for r in base if r["valid"]]
-        beta = np.mean([r["beta_hat"] for r in valid]) if valid else float("nan")
-        lcb = float("nan")
-        if usable:
-            rng = np.random.default_rng(cfg["seed"]+index)
-            draws = np.median(rng.choice(gains[:, -1], (cfg["bootstrap"], len(gains))), axis=1)
-            lcb = -float(np.quantile(draws, cfg["confidence"]))
-        candidates.append(dict(control_index=index, control_value=eta, beta=float(beta),
-                               reach=1/beta if beta > 0 else 0,
-                               fisher_information=float(np.mean([r["fitted_fisher_information"] for r in valid])) if valid else float("nan"),
-                               task_score_selection=float(np.mean([r["task_score"] for r in valid])) if valid else float("nan"),
-                               steerability_lcb=lcb,
-                               instrument_valid=len(valid) >= needed and usable,
-                               gain_scope="finite_time_directional_proxy_not_full_RSB_certificate",
-                               reach_scope="analytic_nomination_proxy; independent lag probe reported separately"))
-    selection = select_strategies(candidates, {**cfg, "allow_diagnostic_selection": False})
-    selection.update(nomination_available=selection.get("fisher") is not None and selection.get("rsb") is not None,
-                     selection_certified=False,
-                     scope="selection-rule nominations using finite-time proxies, not stationary RSB certification")
-    requirements = []
-    for requirement in cfg["response_requirements"]:
-        predictions = []
-        for index in range(len(cfg["control_values"])):
-            outcomes = [requirement_outcome(r, requirement) for r in bases if r["control_index"] == index]
-            yes = sum(x is True for x in outcomes)
-            unknown = cfg["selection_seeds"] - sum(x is not None for x in outcomes)
-            predictions.append(dict(control_index=index, lower_probability=yes/cfg["selection_seeds"],
-                                    upper_probability=(yes+unknown)/cfg["selection_seeds"],
-                                    confidence_interval=probability_interval(yes, unknown, cfg["selection_seeds"], cfg["confidence"]),
-                                    n_unknown=unknown, n_planned=cfg["selection_seeds"]))
-        chosen = max(predictions, key=lambda r: (r["lower_probability"], -r["control_index"]))
-        requirements.append(dict(requirement=requirement, predictions=predictions, chosen_control=chosen["control_index"]))
-    result = dict(selection=selection, models=models, requirements=requirements,
-                  frozen_before_validation=True, external_target_placement_tested=False)
-    result["command_budgets"] = holding.budget_schedule(result, cfg)
-    return result
+    return holding.freeze_predictions(bases, responses, cfg, select=select_strategies)
 
 
 def commands(initial, base, strategy, model, cfg, budget, out, *, progress=None):

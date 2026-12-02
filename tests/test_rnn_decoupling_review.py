@@ -233,7 +233,7 @@ class ReviewArtifactTests(unittest.TestCase):
 
             with mock.patch.object(Figure, "savefig", autospec=True, side_effect=capture):
                 review.render_paper_panels(result, cfg, registered, root)
-            expected = dict(spectrum=r"$q_{0.95}(\tau)$", information=r"$\widehat V$",
+            expected = dict(spectrum=r"$\tau_{0.95}$", information=r"$\widehat V$",
                             response=r"$\widehat g_z$", law_motion=r"$\widehat r_\mu,\ \widehat r_W$")
             for name, ylabel in expected.items():
                 self.assertEqual(labels[f"exp1_{name}"][:2], (r"$\widehat\beta_T$", ylabel))
