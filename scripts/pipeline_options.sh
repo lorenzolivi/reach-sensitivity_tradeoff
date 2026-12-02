@@ -1,4 +1,4 @@
-# Shared Bash 3.2 argument parsing for rst.sh and plot_all.sh.
+# Shared Bash 3.2 argument parsing for the two root launchers.
 # Map paper task names to legacy dispatch IDs and validate flag overrides.
 pipeline_option_value() {
     local key="$1" value="$2" flag="$3"

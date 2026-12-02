@@ -33,13 +33,16 @@ analysis, and CUDA for full simulations.
 ## Smoke checks
 
 ```bash
-./mac_smoke.sh exp1
-./mac_smoke.sh exp2
+./rst.sh decoupling smoke --device cpu &&
+./plot_all.sh decoupling smoke
+
+./rst.sh maintenance smoke --device cpu &&
+./plot_all.sh maintenance smoke
+
 X_NAV_STAGE=development ./rst.sh navigation smoke --device cpu &&
 X_NAV_STAGE=development ./plot_all.sh navigation smoke
 ```
 
-The first two commands run and plot the CPU checks for Experiments 1 and 2.
 Use `./rst.sh navigation smoke` to preview the Experiment 3 plan.
 
 ## Full experiments

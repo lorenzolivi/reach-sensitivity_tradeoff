@@ -69,7 +69,7 @@ exp2_<stage>_<profile>/rnn fallback for unrenamed imports.
 Logs append to plain-text results/plot_<run-label>_<profile>.log.
 EOF
 }
-source "$SCRIPT_DIR/pipeline_options.sh"
+source "$SCRIPT_DIR/scripts/pipeline_options.sh"
 pipeline_options plot "$@"
 X_DATASET="${X_DATASET:-synthetic}"
 case "$COMMAND" in

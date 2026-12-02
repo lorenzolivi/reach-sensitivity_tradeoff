@@ -75,7 +75,7 @@ for recovery of the same run.
 EOF
 }
 
-source "$SCRIPT_DIR/pipeline_options.sh"
+source "$SCRIPT_DIR/scripts/pipeline_options.sh"
 pipeline_options run "$@"
 
 case "$COMMAND" in

@@ -1,6 +1,7 @@
 """Fresh pilot routing and preserved historical coverage configuration."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -45,7 +46,8 @@ class FreshNavigationLauncherTests(unittest.TestCase):
                 directory = Path(temporary)
                 env = self.environment(directory, X_NAV_STAGE=stage, DEVICE="cpu")
                 env.pop("RESULTS_DIR")
-                (directory / "pipeline_options.sh").write_text((ROOT / "pipeline_options.sh").read_text())
+                (directory / "scripts").mkdir()
+                shutil.copyfile(ROOT / "scripts/pipeline_options.sh", directory / "scripts/pipeline_options.sh")
                 for script in ("rst.sh", "plot_all.sh"):
                     local = directory / script
                     local.write_text((ROOT / script).read_text())
