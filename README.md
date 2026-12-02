@@ -58,6 +58,21 @@ previously used seed banks before starting a full run.
 ./plot_all.sh maintenance full
 ```
 
+For Experiment 1, the plotting command writes the all-neuron panels to
+`results/exp1_decoupling_full/` for a new run. On the original archive it first
+verifies the registered subset analysis, then writes the manuscript panels to
+`results/exp1_decoupling_full/all_neurons/`.
+
+To regenerate the Experiment 2 manuscript panels and their underlying tables
+from the completed full run, use:
+
+```bash
+python -m rstlib.analysis.rnn_holding_manuscript \
+  --run-dir results/exp2_acquisition_maintenance_full/rnn
+```
+
+The panels and tables are written to the run's `paper/` directory.
+
 For Experiment 3, run development, pooled reach remeasurement, and the fiber
 and precision follow-ups in order. Then freeze the design with the
 [reviewed requirements](rstlib/experiments/navigation_validation_requirements.json)
@@ -103,10 +118,32 @@ Set `X_NAV_PARETO_EXPORT=1` on the Pareto command to copy the verified PNGs to
 for how the frontier and rates are computed. Set `X_NAV_REGISTERED_ONLY=1` on the
 validation launcher to run or plot the registered bank alone.
 
+For the validation spectra, run `python -m diagnostics.navigation_spectral_ccdf --phase validation`.
+The validation and registered Pareto analyses
+also produce the achieved-response, stability and Fisher measurements. Their
+plotting routines produce combined diagnostic panels. The separate achieved
+and Fisher panels and the revised Fisher-cap layout in the manuscript were
+exported separately.
+
+The appendix's nine-network Lyapunov calibration uses the saved development
+checkpoints and a separate protocol:
+
+```bash
+X_NAV_STAGE=lyapunov_extension X_NAV_SOURCE=results/exp3_navigation_development_full/rnn \
+  X_NAV_PROTOCOL=protocols/exp3/lyapunov_calibration.json \
+  X_NAV_OUTPUT=results/exp3_navigation_lyapunov_calibration_full/rnn \
+  X_NAV_EXECUTE=1 X_NAV_CPU_THREADS=4 ./rst.sh navigation full --device cpu --foreground &&
+X_NAV_STAGE=lyapunov_extension X_NAV_SOURCE=results/exp3_navigation_lyapunov_calibration_full/rnn \
+  ./plot_all.sh navigation full
+```
+
 ## Outputs and tests
 
 Results, figures, and logs are written under `results/` by default. Git ignores
-`results/`, `data/`, and `latex/`. Use `./rst.sh --help` and
+`results/`, `data/`, and `latex/`. A fresh checkout generates its own results.
+Replaying the published measurements exactly requires the original run archives.
+The published full runs used PyTorch 2.10.0 with CUDA 13.0. Floating-point results
+can vary across hardware and library builds. Use `./rst.sh --help` and
 `./plot_all.sh --help` for launcher options.
 
 Install the test runner with `python -m pip install pytest`, then run

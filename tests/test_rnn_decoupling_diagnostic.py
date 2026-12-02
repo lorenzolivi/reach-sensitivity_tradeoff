@@ -14,6 +14,7 @@ import numpy as np
 
 from diagnostics import rnn_decoupling as diagnostic
 from rstlib.analysis import plot_rnn_decoupling as analysis
+from rstlib.analysis.rnn_population_review import _legacy_tail_count
 from rstlib.core.measurement import truncated_pareto_fisher
 from rstlib.core.decoupling_inference import (
     missing_sign_bounds, missing_sign_sensitivity, plan, primary_time, replica_seed, seed_ranges_overlap, sign_p,
@@ -49,6 +50,27 @@ def known_rows(cfg):
 
 
 class DiagnosticArithmeticTests(unittest.TestCase):
+    def test_legacy_tail_count_preserves_neuron_identity_across_snapshots(self):
+        # Two in-window neurons, each repeated in three identical snapshots.
+        tau = np.tile([5., 20., 80., 200.], (3, 1))
+        self.assertAlmostEqual(_legacy_tail_count(tau, 10., 100.), 2.)
+        self.assertIsNone(_legacy_tail_count(tau, 300., 400.))
+
+    def test_registered_bootstrap_replays_retired_metric_in_its_original_slot(self):
+        cfg = tiny_config()
+        cfg["replicas"] = 8
+        rows = known_rows(cfg)
+        for row in rows:
+            row["n_eff_independent_units"] = 100 + row["replica"]
+            row["lambda_central_ratio"] = 1 + row["replica"]**2
+        current = analysis.summarize(analysis.response_table(rows, cfg), cfg)["cells"][0]["metrics"]
+        replay = analysis.response_table(rows, cfg, legacy_effective_count=True)
+        historical = analysis.summarize(replay, cfg)["cells"][0]["metrics"]
+        self.assertNotIn("n_eff_independent_units", current)
+        self.assertEqual(historical["n_eff_independent_units"]["mean"], 103.5)
+        np.testing.assert_allclose(historical["lambda_central_ratio"]["ci"], [11.240625, 31.675])
+        np.testing.assert_allclose(current["lambda_central_ratio"]["ci"], [7.953125, 28.165625])
+
     def test_own_configs_and_budget_no_campaign_or_external_input(self):
         a, b = diagnostic.configuration(), diagnostic.configuration("full")
         self.assertEqual(a["budget"]["maximum_optimizer_updates"], 5248)

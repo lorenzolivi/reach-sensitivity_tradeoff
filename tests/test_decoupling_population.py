@@ -14,7 +14,7 @@ import numpy as np
 from diagnostics.rnn_decoupling import configuration, measure, shared, source_hashes
 from rstlib.core.decoupling_population import full_population_row, population_tau
 from rstlib.core.rnn_command import fitted_law, law_samples
-from rstlib.analysis.plot_rnn_decoupling import analyze
+from rstlib.analysis.plot_rnn_decoupling import analyze, main as plot_decoupling
 from rstlib.analysis.rnn_decoupling_review import fit_free_review
 from test_rnn_decoupling_diagnostic import tiny_config
 from test_rnn_decoupling_review import artifact_fixture
@@ -92,6 +92,16 @@ class PopulationTests(unittest.TestCase):
             result = measure(state, cfg, None, Path("unused"))
         self.assertEqual(result["tau_q95"], np.quantile(arrays["tau_all"], .95))
 
+    def test_paper_plot_creates_first_summary_for_native_all_neuron_run(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(tmp)
+            cfg = artifact_fixture(root)
+            self.assertEqual(cfg["decoupling_population"], "all_neurons")
+            self.assertFalse((root/"summary.json").exists())
+            plot_decoupling([str(root), "--paper-population"])
+            self.assertTrue((root/"summary.json").is_file())
+            self.assertTrue((root/"exp1_response.png").is_file())
+
     def test_correction_preserves_legacy_artifacts_and_records_raw_provenance(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             root = Path(tmp)
@@ -102,7 +112,8 @@ class PopulationTests(unittest.TestCase):
             # measurement must remain unresolved, not be inferred from beta.
             analyze(root)
             originals = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob("*") if p.is_file()}
-            corrected = analyze(root, all_neurons=True)
+            plot_decoupling([str(root), "--paper-population"])
+            corrected = json.loads((root/"all_neurons/summary.json").read_text())
             for p, fingerprint in originals.items():
                 self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(), fingerprint, p)
             self.assertEqual(len(corrected["provenance"]["spectrum_sha256"]), 120)

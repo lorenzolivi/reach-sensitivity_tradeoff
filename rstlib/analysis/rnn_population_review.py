@@ -11,7 +11,7 @@ from rstlib.core.decoupling_population import ALL_NEURONS, full_population_row
 from rstlib.core.decoupling_inference import primary_time
 from rstlib.core.io_utils import write_csv, write_json
 from rstlib.analysis.plot_fisher_estimators import _clean_json
-from rstlib.analysis.plot_rnn_decoupling import response_table, summarize
+from rstlib.analysis.plot_rnn_decoupling import LEGACY_EFFECTIVE_COUNT, response_table, summarize
 from rstlib.analysis.rnn_decoupling_review import (
     fit_free_review, render_paper_panels, summarize_review,
 )
@@ -28,7 +28,21 @@ SCOPE = (
 )
 
 
-def write_population_review(root, windows, cfg, original, paper_dir=None):
+def _legacy_tail_count(tau, lower, upper):
+    """Replay the historical ratio of pooled to neuron-cluster dispersion."""
+    inside = (tau > lower) & (tau < upper)
+    if not inside.any() or tau.shape[1] < 2:
+        return None
+    log_tail = np.log(tau[inside] / lower)
+    centered = np.zeros(tau.shape, dtype=float)
+    centered[inside] = log_tail - log_tail.mean()
+    cluster_ss = np.square(centered.sum(axis=0)).sum()
+    if cluster_ss == 0:
+        return None
+    return float(log_tail.size * np.square(centered).sum() / cluster_ss)
+
+
+def write_population_review(root, windows, cfg, original, paper_dir=None, *, legacy_effective_count=False):
     root = Path(root)
     output = root/"all_neurons"
     output.mkdir(exist_ok=True)
@@ -40,8 +54,18 @@ def write_population_review(root, windows, cfg, original, paper_dir=None):
             raise ValueError("external spectrum artifact")
         hashes[row["spectrum"]] = hashlib.sha256(path.read_bytes()).hexdigest()
         with np.load(path, allow_pickle=False) as arrays:
-            corrected.append(full_population_row(row, arrays, corrected_cfg))
-    responses = response_table(corrected, corrected_cfg)
+            observation = full_population_row(row, arrays, corrected_cfg)
+            if legacy_effective_count:
+                # The saved planning diagnostics refer to the gradient-selected
+                # subset. Only the count is needed in the all-neuron bootstrap.
+                for field in row:
+                    if field.startswith("iid_reference_") or field.endswith("_independent_units") or field == "resolution_scope":
+                        observation["gradient_subset_" + field] = observation.pop(field)
+                observation[LEGACY_EFFECTIVE_COUNT] = _legacy_tail_count(
+                    arrays["tau_all"], cfg["tau_min"], cfg["tau_max"])
+                observation["resolution_scope"] = "Historical count assuming independent neuron trajectories, evaluated on all neurons."
+            corrected.append(observation)
+    responses = response_table(corrected, corrected_cfg, legacy_effective_count=legacy_effective_count)
     summary = summarize(responses, corrected_cfg)
     summary.update(scope=SCOPE, decoupling_population=ALL_NEURONS,
         original_population=cfg.get("decoupling_population", "gradient_median_subset"),

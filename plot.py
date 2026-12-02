@@ -127,7 +127,7 @@ def main() -> None:
         except ValueError as error:
             raise SystemExit(str(error)) from error
         module = importlib.import_module("rstlib.analysis.plot_rnn_decoupling")
-        module.main([str(run_dir), "--dataset", args.dataset, "--all-neurons"])
+        module.main([str(run_dir), "--dataset", args.dataset, "--paper-population"])
         return
     try:
         run_name = experiment_run_name(

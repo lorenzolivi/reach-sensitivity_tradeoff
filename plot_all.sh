@@ -195,7 +195,7 @@ plot_exp0() {
     local source
     source="$(decoupling_source)" || return $?
     (cd "$SCRIPT_DIR" && "$PY" -m rstlib.analysis.plot_rnn_decoupling \
-        "$source" --dataset synthetic --all-neurons)
+        "$source" --dataset synthetic --paper-population)
 }
 
 plot_one() {

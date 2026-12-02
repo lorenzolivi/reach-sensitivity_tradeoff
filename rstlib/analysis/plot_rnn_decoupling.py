@@ -19,6 +19,7 @@ from rstlib.analysis.plot_fisher_estimators import (
 from rstlib.core.decoupling_inference import (
     REPLICATION_CONTRACT, missing_sign_sensitivity, plan, primary_time, replica_seed,
 )
+from rstlib.core.decoupling_population import ALL_NEURONS
 from rstlib.core.io_utils import write_csv, write_json
 from rstlib.core.strategy_comparison import truncated_pareto_symmetric_kl
 from rstlib.analysis.plotting import DPI_SIMPLE
@@ -39,8 +40,18 @@ def endpoint_resolved(row, field):
     return str(row.get(field, row.get("valid", ""))).lower() in {"true", "1"}
 
 
-def response_table(windows, cfg):
+LEGACY_EFFECTIVE_COUNT = "n_eff_independent_units"
+
+
+def response_table(windows, cfg, *, legacy_effective_count=False):
     replication = cfg.get("inference_contract") == REPLICATION_CONTRACT
+    fields = ["beta_hat", "empirical_tilt_information", "fitted_fisher_information", "variance_ratio",
+              "tau_q95", "family_ks", "within_window_ks", "task_score", "boundary_hit_fraction",
+              "tail_mass_given_active", "active_fraction", "population_turnover_fraction",
+              "adjacent_snapshot_correlation"]
+    if legacy_effective_count:
+        fields.append(LEGACY_EFFECTIVE_COUNT)
+    fields.append("lambda_central_ratio")
     index = {}
     for row in windows:
         key = (int(row["control_index"]), int(row["replica"]), int(row["elapsed_updates"]), row["branch"])
@@ -58,10 +69,7 @@ def response_table(windows, cfg):
                     minus, plus = [index.get((c, r, t, f"a{a}_{sign:+d}"), {}) for sign in (-1, 1)]
                     valid = all(resolved(row) for row in (minus, center, plus))
                     item = dict(control_index=c, replica=r, elapsed_updates=t, amplitude=a, valid=valid)
-                    for field in ("beta_hat", "empirical_tilt_information", "fitted_fisher_information", "variance_ratio",
-                                  "tau_q95", "family_ks", "within_window_ks", "task_score", "boundary_hit_fraction",
-                                  "tail_mass_given_active", "active_fraction", "population_turnover_fraction",
-                                  "adjacent_snapshot_correlation", "lambda_central_ratio"):
+                    for field in fields:
                         item[field] = number(center, field) if resolved(center) else None
                     if cfg.get("dataset") == "electricity":
                         # Forecast skill is available independently of fitted-tail resolution.
@@ -103,7 +111,12 @@ def summarize(responses, cfg):
                "fitted_motion", "local_prediction", "sham_motion", "tau_q95", "variance_ratio", "family_ks",
                "drift", "signed_asymmetry", "task_score", "boundary_hit_fraction", "within_window_ks",
                "tail_mass_given_active", "active_fraction", "population_turnover_fraction",
-               "adjacent_snapshot_correlation", "lambda_central_ratio"]
+               "adjacent_snapshot_correlation"]
+    # One seeded bootstrap stream is shared across metrics. Historical archives
+    # sampled this diagnostic before lambda_central_ratio and the next cell.
+    if responses and LEGACY_EFFECTIVE_COUNT in responses[0]:
+        metrics.append(LEGACY_EFFECTIVE_COUNT)
+    metrics.append("lambda_central_ratio")
     for c in range(len(cfg["control_values"])):
         for t in cfg["response_times"]:
             for a in cfg["amplitudes"]:
@@ -420,7 +433,12 @@ def analyze(root, *, supplement_only=False, paper_dir=None, all_neurons=False, d
         elif net["status"] != "numerical_failure" or not any(
                 (f["control_index"],f["replica"]) == key for f in manifest["failures"]):
             raise ValueError("missing network lacks a numerical-failure record")
-    responses = response_table(windows, cfg)
+    archived = None
+    legacy_effective_count = False
+    if supplement_only or all_neurons:
+        archived = json.loads((root/"summary.json").read_text())
+        legacy_effective_count = any(LEGACY_EFFECTIVE_COUNT in cell["metrics"] for cell in archived["cells"])
+    responses = response_table(windows, cfg, legacy_effective_count=legacy_effective_count)
     summary = summarize(responses, cfg)
     if replication:
         summary["planning"] = archived_plan
@@ -445,8 +463,7 @@ def analyze(root, *, supplement_only=False, paper_dir=None, all_neurons=False, d
             planned=cfg["replicas"], marginal_wilson_ci=wilson_interval(count, cfg["replicas"])))
     summary["observation_status_counts"] = dict(Counter(row.get("measurement_status",
         "resolved_law" if resolved(row) else "measurement_unresolved") for row in windows))
-    if supplement_only or all_neurons:
-        archived = json.loads((root/"summary.json").read_text())
+    if archived is not None:
         if archived.get("input_sha256") != summary["input_sha256"]:
             raise ValueError("registered summary input hashes changed; supplement refused")
         for key in ("cells", "contrasts", "primary_contrasts_supported", "inference_contract",
@@ -455,7 +472,8 @@ def analyze(root, *, supplement_only=False, paper_dir=None, all_neurons=False, d
                 raise ValueError(f"registered analysis does not reproduce ({key}); supplement refused")
         if all_neurons:
             from rstlib.analysis.rnn_population_review import write_population_review
-            return write_population_review(root, windows, cfg, archived, paper_dir=paper_dir)
+            return write_population_review(root, windows, cfg, archived, paper_dir=paper_dir,
+                                           legacy_effective_count=legacy_effective_count)
         from rstlib.analysis.rnn_decoupling_review import write_review
         write_review(root, windows, responses, cfg, archived, paper_dir=paper_dir)
         return archived
@@ -572,8 +590,11 @@ def main(argv=None):
                         help="Require this dataset identity in the selected saved archive.")
     parser.add_argument("--supplement-only", action="store_true",
                         help="verify the archived verdict, then write only supplementary review artifacts")
-    parser.add_argument("--all-neurons", action="store_true",
-                        help="verify original analysis; reanalyze all archived neurons in all_neurons/ without replacing it")
+    population = parser.add_mutually_exclusive_group()
+    population.add_argument("--all-neurons", action="store_true",
+                            help="verify original analysis; reanalyze all archived neurons in all_neurons/ without replacing it")
+    population.add_argument("--paper-population", action="store_true",
+                            help="analyze all recorded neurons directly, or apply the verified population correction to older subset archives")
     parser.add_argument("--paper-dir", type=Path, help="also export the four paper panels and shared legend as 400 dpi PNGs")
     args = parser.parse_args(argv)
     if not args.output_dir.is_dir():
@@ -583,6 +604,7 @@ def main(argv=None):
         parser.error("requested dataset differs from the archived decoupling dataset")
     if cfg.get("dataset") == "electricity" and args.paper_dir is not None:
         parser.error("electricity figures remain in the corresponding experiment archive")
+    use_correction = args.all_neurons or (args.paper_population and cfg.get("decoupling_population") != ALL_NEURONS)
     logger = logging.Logger("rnn_decoupling_analysis", logging.INFO)
     handlers = [logging.FileHandler(args.output_dir/"analysis_review.log"), logging.StreamHandler(sys.stdout)]
     for handler in handlers:
@@ -591,8 +613,8 @@ def main(argv=None):
     try:
         logger.info("[start] artifact-only analysis supplement_only=%s", args.supplement_only)
         analyze(args.output_dir, supplement_only=args.supplement_only, paper_dir=args.paper_dir,
-                all_neurons=args.all_neurons, dataset=args.dataset)
-        report = "all_neurons/report.md" if args.all_neurons else "supplementary_report.md" if args.supplement_only else "report.md"
+                all_neurons=use_correction, dataset=args.dataset)
+        report = "all_neurons/report.md" if use_correction else "supplementary_report.md" if args.supplement_only else "report.md"
         logger.info("Report: %s", args.output_dir/report)
         logger.info("[exit] status=0")
     except Exception:

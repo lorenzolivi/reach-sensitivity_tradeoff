@@ -63,7 +63,7 @@ def test_named_decoupling_accepts_explicit_matching_dataset(tmp_path):
                     X_DATASET="synthetic")
     assert result.returncode == 0, result.stdout + result.stderr
     assert str(archive) in calls(tmp_path)[0]
-    assert "--all-neurons" in calls(tmp_path)[0]
+    assert "--paper-population" in calls(tmp_path)[0]
 
 
 @pytest.mark.parametrize("arguments,settings", [
@@ -101,7 +101,7 @@ def test_direct_decoupling_alias_uses_existing_saved_data_reader(tmp_path, exper
             patch.dict(os.environ, {}, clear=True):
         plot.main()
     loader.assert_called_once_with("rstlib.analysis.plot_rnn_decoupling")
-    expected = [str(archive), "--dataset", "synthetic", "--all-neurons"]
+    expected = [str(archive), "--dataset", "synthetic", "--paper-population"]
     reader.main.assert_called_once_with(expected)
 
 
