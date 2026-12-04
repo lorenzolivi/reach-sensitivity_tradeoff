@@ -1,8 +1,16 @@
 # A Pareto Front of Control Targets for the Learning Dynamics of Recurrent Neural Networks
 
-Code accompanying the paper by **Lorenzo Livi** and **Filippo Maria Bianchi**.
+[![arXiv:2612.06026](https://img.shields.io/badge/arXiv-2612.06026-b31b1b.svg)](https://arxiv.org/abs/2612.06026)
 
-**Version 1** · **arXiv link** — to be added
+**Lorenzo Livi** and **Filippo Maria Bianchi**
+
+*A Pareto Front of Control Targets for the Learning Dynamics of Recurrent Neural Networks*
+
+**Version 1** · [Read the paper on arXiv](https://arxiv.org/abs/2612.06026)
+
+---
+
+## Overview
 
 The experiments train gated recurrent networks on synthetic time series and
 measure temporal reach, steerability, and the stability of the time-scale
@@ -13,6 +21,8 @@ spectrum. Each run generates its inputs from its configured seeds.
 | 1. Sensitivity decoupling | `decoupling` |
 | 2. Acquisition and maintenance | `maintenance` |
 | 3. Navigation of the reach–stability trade-off | `navigation` |
+
+---
 
 ## Setup
 
